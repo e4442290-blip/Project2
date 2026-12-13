@@ -1,0 +1,2370 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <!-- PWA -->
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="智慧會計與企業財務分析儀表板：以飲料店為例（可安裝、可離線的 PWA）" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="茶韻財務" />
+  <meta name="format-detection" content="telephone=no" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <title>智慧會計與企業財務分析儀表板：以飲料店為例</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Chart.js 繪製互動式財務趨勢圖 -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- 載入 Google Fonts 繁體中文思源黑體與 Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans TC', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f0fdf4',
+              100: '#dcfce7',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              900: '#064e3b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    /* 自訂捲軸與表格響應式 */
+    .table-container {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .num-font {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =====================================================================
+       RWD / PWA 補強
+       ===================================================================== */
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    body { -webkit-tap-highlight-color: transparent; }
+    body.min-h-screen { min-height: 100dvh !important; }   /* 手機網址列伸縮時不留白（不支援 dvh 的瀏覽器沿用 100vh） */
+    @media (display-mode: standalone) { body { overscroll-behavior-y: none; } }
+    button, select, label, summary, .nav-tab { touch-action: manipulation; }
+    main, section { min-width: 0; }
+    canvas { max-width: 100%; }
+
+    /* 劉海 / 圓角螢幕安全區（已安裝成 App、橫放時特別重要） */
+    header.sticky {
+      padding-top: env(safe-area-inset-top);
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+    }
+    main {
+      padding-left: max(1rem, env(safe-area-inset-left)) !important;
+      padding-right: max(1rem, env(safe-area-inset-right)) !important;
+      padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)) !important;
+    }
+    @media (min-width: 640px) {
+      main { padding-left: max(1.5rem, env(safe-area-inset-left)) !important; padding-right: max(1.5rem, env(safe-area-inset-right)) !important; }
+    }
+    @media (min-width: 1024px) {
+      main { padding-left: max(2rem, env(safe-area-inset-left)) !important; padding-right: max(2rem, env(safe-area-inset-right)) !important; }
+    }
+    #toastContainer { bottom: max(1rem, calc(env(safe-area-inset-bottom) + .5rem)) !important; right: max(1rem, env(safe-area-inset-right)) !important; }
+
+    /* 分頁列：單列橫向捲動、隱藏捲軸、項目不被壓扁 */
+    header nav[aria-label="Tabs"] { -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    header nav[aria-label="Tabs"]::-webkit-scrollbar { display: none; }
+    header nav[aria-label="Tabs"] > * { flex-shrink: 0; white-space: nowrap; }
+
+    /* 表格：橫向捲動容器（原有）；內容過寬時自行捲動 */
+    .table-container { max-width: 100%; }
+    #eq-content, #bs-content, #is-content, #cf-content { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+    /* 彈窗：使用動態視口高度，並避開底部手勢列 */
+    [id$="Modal"] { padding-top: max(1rem, env(safe-area-inset-top)) !important; padding-bottom: max(1rem, env(safe-area-inset-bottom)) !important; }
+    [id$="Modal"] > div { max-height: 90vh; max-height: 90dvh !important; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+    /* iOS：輸入框字級小於 16px 會在聚焦時自動放大整頁，手機一律 16px */
+    @media (max-width: 767px) {
+      input, select, textarea { font-size: 16px !important; }
+      input[type="checkbox"] { font-size: inherit !important; }
+    }
+    /* 觸控裝置：按鈕與選單至少約 40px 高 */
+    @media (pointer: coarse) {
+      header button, header select, .nav-tab { min-height: 40px; }
+    }
+
+    /* ---------- 手機 (< 640px)：縮小頂部列，把垂直空間還給內容 ---------- */
+    @media (max-width: 639px) {
+      header.sticky > div > div:first-child { padding-top: .5rem !important; padding-bottom: .25rem !important; gap: .5rem !important; }
+      header.sticky h1 { font-size: .95rem !important; line-height: 1.25 !important; }
+      header.sticky h1 { text-wrap: balance; }                            /* 標題斷行平均，避免孤字 */
+      header.sticky h1 + p { display: none !important; }                  /* 隱藏副標題 */
+      header.sticky button[onclick="openResetModal()"] { white-space: nowrap; padding: .4rem .55rem !important; font-size: 11px !important; flex-shrink: 0; }
+      header.sticky .w-10.h-10 { width: 2.25rem; height: 2.25rem; font-size: 1.05rem; flex-shrink: 0; }
+      header.sticky > div > div:first-child > div:first-child { gap: .5rem; min-width: 0; }
+      header.sticky > div > div:first-child > div:first-child > div:first-child { min-width: 0; }
+      header.sticky > div > div:first-child > div:last-child { gap: .4rem !important; }
+      header.sticky .nav-tab { padding: .5rem .75rem !important; font-size: .8rem !important; }
+      #globalMonthSelect { max-width: 7.5rem; }
+    }
+    /* ---------- 矮螢幕（小手機直式 / 手機橫放）：頂部列不黏住，省出閱讀空間 ---------- */
+    @media (max-width: 639px) and (max-height: 700px), (max-height: 480px) and (orientation: landscape) {
+      header.sticky { position: static !important; }
+    }
+
+    /* ---------- PWA：安裝 / 離線 / 更新提示（置於畫面頂端，不與右下角的操作提示重疊） ---------- */
+    #pwa-toasts {
+      position: fixed; left: 50%; transform: translateX(-50%); z-index: 60;
+      top: max(.5rem, calc(env(safe-area-inset-top) + .25rem));
+      width: min(94vw, 30rem); display: flex; flex-direction: column; gap: .5rem; pointer-events: none;
+    }
+    .pwa-card {
+      display: none; align-items: center; gap: .6rem; padding: .65rem .8rem; border-radius: .9rem;
+      font-size: .8rem; line-height: 1.4; color: #f1f5f9; pointer-events: auto;
+      background: rgba(15, 23, 42, .97); border: 1.5px solid rgba(16, 185, 129, .8);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+    }
+    .pwa-card.show { display: flex; }
+    .pwa-card .grow { flex: 1; min-width: 0; }
+    .pwa-card .sub { color: #94a3b8; }
+    .pwa-btn {
+      cursor: pointer; padding: .4rem .8rem; border-radius: .6rem; font-weight: 700; white-space: nowrap; font-size: .8rem;
+      background: #10b981; color: #022c22; border: 1px solid #6ee7b7; min-height: 36px;
+    }
+    .pwa-btn.ghost { background: transparent; color: #e2e8f0; border-color: #475569; }
+    #pwa-offline-badge {
+      display: none; align-self: center; padding: .15rem .75rem; border-radius: 999px; pointer-events: none;
+      font-size: .7rem; font-weight: 700; color: #fff; background: rgba(190, 18, 60, .94); border: 1px solid #fecdd3;
+    }
+    #pwa-offline-badge.show { display: block; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between py-3 gap-3">
+        <!-- 品牌標題 -->
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center text-white font-bold text-xl shadow-inner">
+              茶
+            </div>
+            <div>
+              <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">智慧會計與企業財務分析儀表板</h1>
+              <p class="text-xs text-slate-400">實務專題範例：茶韻手作飲品店（台灣商業會計準則）</p>
+            </div>
+          </div>
+          <!-- 手機版重設示範資料按鈕 -->
+          <button onclick="openResetModal()" class="md:hidden px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-400 text-xs font-medium rounded-lg border border-slate-700 transition">
+            重設示範資料
+          </button>
+        </div>
+
+        <!-- 全域控制區：月份選擇與重設按鈕 -->
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div class="flex items-center bg-slate-800 rounded-lg px-3 py-1.5 border border-slate-700">
+            <label for="globalMonthSelect" class="text-xs text-slate-300 mr-2 whitespace-nowrap">分析月份：</label>
+            <select id="globalMonthSelect" onchange="handleMonthChange(this.value)" class="bg-transparent text-sm font-semibold text-emerald-400 focus:outline-none cursor-pointer">
+              <!-- 由 JS 動態填入月份 -->
+            </select>
+          </div>
+          <button onclick="openOpeningModal()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium rounded-lg border border-slate-700 transition flex items-center gap-1.5">
+            <span>⚙️</span> 期初開帳設定
+          </button>
+          <button onclick="openResetModal()" class="hidden md:flex px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 text-xs sm:text-sm font-medium rounded-lg border border-amber-500/30 transition items-center gap-1.5">
+            <span>🔄</span> 重設示範資料
+          </button>
+        </div>
+      </div>
+
+      <!-- 四大主畫面分頁導覽 -->
+      <nav class="flex space-x-1 sm:space-x-2 overflow-x-auto pb-0 border-t border-slate-800 pt-2" aria-label="Tabs">
+        <button onclick="switchTab('dashboard')" id="tab-dashboard" class="nav-tab px-4 py-2.5 text-sm font-medium rounded-t-lg border-b-2 border-emerald-500 text-emerald-400 bg-slate-800/60 whitespace-nowrap transition">
+          📊 首頁儀表板
+        </button>
+        <button onclick="switchTab('transactions')" id="tab-transactions" class="nav-tab px-4 py-2.5 text-sm font-medium rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-white hover:bg-slate-800/40 whitespace-nowrap transition">
+          ✍️ 交易登錄與分錄
+        </button>
+        <button onclick="switchTab('statements')" id="tab-statements" class="nav-tab px-4 py-2.5 text-sm font-medium rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-white hover:bg-slate-800/40 whitespace-nowrap transition">
+          📑 四大財務報表
+        </button>
+        <button onclick="switchTab('analysis')" id="tab-analysis" class="nav-tab px-4 py-2.5 text-sm font-medium rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-white hover:bg-slate-800/40 whitespace-nowrap transition">
+          🧠 財務分析與 AI 預警
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- 全域提示訊息列 (取代 alert) -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- 主要內容區塊 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- ==========================================
+         畫面 1：首頁儀表板 (Dashboard)
+         ========================================== -->
+    <section id="view-dashboard" class="space-y-6">
+      <!-- 頂部狀態與快速展示引導橫幅 -->
+      <div class="bg-gradient-to-r from-emerald-800 to-teal-900 rounded-2xl p-5 text-white shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2 mb-1">
+            <span class="px-2.5 py-0.5 text-xs font-semibold bg-emerald-500/30 border border-emerald-400/40 rounded-full text-emerald-100">即時會計引擎運作中</span>
+            <span id="dash-period-badge" class="text-xs text-emerald-200">統計期間：2026-03</span>
+          </div>
+          <h2 class="text-xl sm:text-2xl font-bold">茶韻手作飲品店 — 營運財務總覽</h2>
+          <p class="text-xs sm:text-sm text-emerald-100/90 mt-1">所有數字均由「期初開帳」與「日記帳分錄」即時彙算，資產負債表與現金流量表完全連動。</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="switchTab('transactions')" class="px-4 py-2.5 bg-white text-emerald-900 hover:bg-emerald-50 font-semibold text-sm rounded-xl shadow transition">
+            + 新增一筆交易
+          </button>
+          <button onclick="switchTab('analysis')" class="px-4 py-2.5 bg-emerald-700/80 hover:bg-emerald-700 text-white border border-emerald-500/50 font-medium text-sm rounded-xl transition">
+            查看預警與 AI 解讀
+          </button>
+        </div>
+      </div>
+
+      <!-- 預警摘要橫幅 (若有觸發預警則顯示) -->
+      <div id="dash-alert-banner" class="hidden bg-rose-50 border-l-4 border-rose-500 p-4 rounded-r-xl shadow-sm">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-start gap-3">
+            <span class="text-xl">⚠️</span>
+            <div>
+              <h3 class="text-sm font-bold text-rose-900">偵測到財務異常預警（<span id="dash-alert-count">0</span> 項）</h3>
+              <p id="dash-alert-summary" class="text-xs sm:text-sm text-rose-700 mt-0.5"></p>
+            </div>
+          </div>
+          <button onclick="switchTab('analysis')" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-lg whitespace-nowrap transition">
+            前往診斷
+          </button>
+        </div>
+      </div>
+
+      <!-- 5 大核心 KPI 卡片 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">本月營業收入</span>
+            <span class="p-1.5 bg-blue-50 text-blue-600 rounded-lg text-xs font-bold">損益</span>
+          </div>
+          <div id="kpi-revenue" class="text-2xl font-bold text-slate-900 mt-2 num-font">$0</div>
+          <div id="kpi-revenue-sub" class="text-xs text-slate-500 mt-1">單月累計銷售額</div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">本月營業毛利</span>
+            <span id="kpi-gm-badge" class="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-bold">毛利率 --%</span>
+          </div>
+          <div id="kpi-gross-profit" class="text-2xl font-bold text-slate-900 mt-2 num-font">$0</div>
+          <div class="text-xs text-slate-500 mt-1">營收減除銷貨成本</div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">本月營業利益</span>
+            <span id="kpi-opm-badge" class="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-lg text-xs font-bold">營益率 --%</span>
+          </div>
+          <div id="kpi-operating-income" class="text-2xl font-bold text-slate-900 mt-2 num-font">$0</div>
+          <div class="text-xs text-slate-500 mt-1">毛利減除營業費用</div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">本月稅前/本期淨利</span>
+            <span id="kpi-npm-badge" class="px-2 py-0.5 bg-purple-50 text-purple-700 rounded-lg text-xs font-bold">淨利率 --%</span>
+          </div>
+          <div id="kpi-net-income" class="text-2xl font-bold text-slate-900 mt-2 num-font">$0</div>
+          <div class="text-xs text-slate-500 mt-1">最終經營損益成果</div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">期末現金及約當現金</span>
+            <span class="p-1.5 bg-amber-50 text-amber-600 rounded-lg text-xs font-bold">資產</span>
+          </div>
+          <div id="kpi-cash" class="text-2xl font-bold text-emerald-700 mt-2 num-font">$0</div>
+          <div id="kpi-cash-sub" class="text-xs text-slate-500 mt-1">庫存現金＋銀行存款</div>
+        </div>
+      </div>
+
+      <!-- 圖表與會計恆等式檢核區 -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- 每月獲利趨勢圖 -->
+        <div class="lg:col-span-2 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-2">
+            <div>
+              <h3 class="text-base font-bold text-slate-800">每月營收、毛利與淨利趨勢</h3>
+              <p class="text-xs text-slate-500">追蹤飲料店各月份獲利結構變化（單位：新台幣元）</p>
+            </div>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="dashProfitChart"></canvas>
+          </div>
+        </div>
+
+        <!-- 財務體質速覽與會計恆等式狀態 -->
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+          <div>
+            <h3 class="text-base font-bold text-slate-800 mb-1">會計平衡與關鍵體質指標</h3>
+            <p class="text-xs text-slate-500 mb-4">截至選定月份期末之財務狀況</p>
+
+            <!-- 恆等式檢核卡 -->
+            <div id="dash-balance-check" class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 mb-4">
+              <div class="flex items-center justify-between text-xs font-bold text-emerald-800 mb-1">
+                <span>✅ 資產負債表試算平衡</span>
+                <span>差額：$0</span>
+              </div>
+              <div class="text-xs text-emerald-700 flex justify-between num-font">
+                <span>總資產：<strong id="dash-total-assets">$0</strong></span>
+                <span>負債＋權益：<strong id="dash-total-le">$0</strong></span>
+              </div>
+            </div>
+
+            <!-- 關鍵比率列表 -->
+            <div class="space-y-3 text-sm">
+              <div class="flex justify-between items-center py-1.5 border-b border-slate-100">
+                <span class="text-slate-600">流動比率 <span class="text-xs text-slate-400">(期末)</span></span>
+                <span id="dash-current-ratio" class="font-bold text-slate-900 num-font">--</span>
+              </div>
+              <div class="flex justify-between items-center py-1.5 border-b border-slate-100">
+                <span class="text-slate-600">速動比率 <span class="text-xs text-slate-400">(期末)</span></span>
+                <span id="dash-quick-ratio" class="font-bold text-slate-900 num-font">--</span>
+              </div>
+              <div class="flex justify-between items-center py-1.5 border-b border-slate-100">
+                <span class="text-slate-600">負債比率 <span class="text-xs text-slate-400">(期末)</span></span>
+                <span id="dash-debt-ratio" class="font-bold text-slate-900 num-font">--</span>
+              </div>
+              <div class="flex justify-between items-center py-1.5">
+                <span class="text-slate-600">權益報酬率 ROE <span class="text-xs text-slate-400">(單月/平均權益)</span></span>
+                <span id="dash-roe" class="font-bold text-slate-900 num-font">--</span>
+              </div>
+            </div>
+          </div>
+
+          <button onclick="switchTab('statements')" class="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition">
+            檢視完整四大財務報表 →
+          </button>
+        </div>
+      </div>
+
+      <!-- 最近交易紀錄預覽 -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-bold text-slate-800">選定月份最新交易分錄摘要</h3>
+            <p class="text-xs text-slate-500">顯示該月份最近 5 筆業務交易與自動產生的借貸科目</p>
+          </div>
+          <button onclick="switchTab('transactions')" class="text-xs font-semibold text-emerald-600 hover:text-emerald-700">
+            管理全部交易 →
+          </button>
+        </div>
+        <div class="table-container">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                <th class="py-3 px-4">日期</th>
+                <th class="py-3 px-4">交易類型</th>
+                <th class="py-3 px-4">摘要說明</th>
+                <th class="py-3 px-4">自動產生分錄（借 / 貸）</th>
+                <th class="py-3 px-4 text-right">金額</th>
+              </tr>
+            </thead>
+            <tbody id="dash-recent-tx-body" class="divide-y divide-slate-100 text-sm">
+              <!-- JS 動態填入 -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ==========================================
+         畫面 2：交易登錄與分錄 (Transactions)
+         ========================================== -->
+    <section id="view-transactions" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- 左側：交易登錄表單 (佔 5 欄) -->
+        <div class="lg:col-span-5 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm h-fit">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 id="tx-form-title" class="text-lg font-bold text-slate-900">新增交易傳票</h2>
+              <p class="text-xs text-slate-500">選擇飲料店常用交易範本，系統自動編製複式分錄</p>
+            </div>
+            <span id="tx-edit-badge" class="hidden px-2.5 py-1 bg-amber-100 text-amber-800 text-xs font-bold rounded-lg">編輯模式</span>
+          </div>
+
+          <form id="txForm" onsubmit="handleTxSubmit(event)" class="space-y-4">
+            <input type="hidden" id="txId" value="" />
+
+            <div>
+              <label for="txDate" class="block text-xs font-semibold text-slate-700 mb-1">交易日期 *</label>
+              <input type="date" id="txDate" required class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none" />
+            </div>
+
+            <div>
+              <label for="txType" class="block text-xs font-semibold text-slate-700 mb-1">交易類型範本 *</label>
+              <select id="txType" onchange="updateJournalPreview()" required class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+                <optgroup label="一、營業收入與收款">
+                  <option value="SALE_CASH">現金銷售飲料（現銷收現）</option>
+                  <option value="SALE_BANK">行動支付/刷卡銷售飲料（銀行入帳）</option>
+                  <option value="SALE_CREDIT">企業外送月結（賒銷產生應收帳款）</option>
+                  <option value="COLLECT_AR">收到企業月結款（收回應收帳款）</option>
+                </optgroup>
+                <optgroup label="二、原料採購與銷貨成本（永續盤存制）">
+                  <option value="PURCHASE_CASH">現金採購茶葉/鮮奶原料（列為存貨）</option>
+                  <option value="PURCHASE_CREDIT">向供應商賒購原料（列為存貨與應付）</option>
+                  <option value="PAY_AP">支付原料供應商貨款（沖銷應付帳款）</option>
+                  <option value="RECORD_COGS">結轉售出飲料原料成本（存貨轉銷貨成本）</option>
+                </optgroup>
+                <optgroup label="三、營業費用支出">
+                  <option value="EXP_SALARY">支付門市人員薪資（薪資支出）</option>
+                  <option value="EXP_RENT">支付店面租金（租金支出）</option>
+                  <option value="EXP_UTILITY">支付門市水電瓦斯費（水電瓦斯費）</option>
+                  <option value="EXP_MARKETING">支付外送平台廣告與行銷費（廣告行銷費）</option>
+                </optgroup>
+                <optgroup label="四、資本、設備與融資活動">
+                  <option value="OWNER_INVEST">業主投入資本（現金增資）</option>
+                  <option value="BUY_EQUIPMENT">現金購置製冰機/封口機設備（投資活動）</option>
+                  <option value="BORROW_SHORT">向銀行借入短期週轉金（短期借款）</option>
+                  <option value="REPAY_SHORT">償還銀行短期借款本金（不列為費用）</option>
+                  <option value="REPAY_LONG">償還銀行長期借款本金（不列為費用）</option>
+                </optgroup>
+              </select>
+            </div>
+
+            <div>
+              <label for="txDesc" class="block text-xs font-semibold text-slate-700 mb-1">摘要說明 *</label>
+              <input type="text" id="txDesc" required placeholder="例如：門市週末現金銷售、結轉本週鮮奶與茶葉成本..." class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none" />
+            </div>
+
+            <div>
+              <label for="txAmount" class="block text-xs font-semibold text-slate-700 mb-1">交易金額 (新台幣元) *</label>
+              <input type="number" id="txAmount" min="1" step="1" required oninput="updateJournalPreview()" placeholder="請輸入正整數金額" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold num-font focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none" />
+            </div>
+
+            <!-- 即時分錄預覽盒 -->
+            <div class="p-4 bg-slate-900 text-slate-100 rounded-xl space-y-2 border border-slate-700">
+              <div class="flex items-center justify-between text-xs text-slate-400 border-b border-slate-700 pb-1.5">
+                <span>自動複式分錄預覽</span>
+                <span id="preview-cf-tag" class="px-2 py-0.5 bg-slate-800 text-emerald-400 rounded">現金流：營業活動</span>
+              </div>
+              <div id="journalPreviewBox" class="text-xs sm:text-sm space-y-1.5 font-mono">
+                <!-- 由 JS 動態產生借貸預覽 -->
+              </div>
+              <div id="journalRuleHint" class="text-[11px] text-amber-300/90 pt-1 border-t border-slate-800">
+                💡 會計原則提示：進貨先列資產「存貨」，售出時再轉列「銷貨成本」。
+              </div>
+            </div>
+
+            <div class="flex gap-2 pt-2">
+              <button type="submit" id="txSubmitBtn" class="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow transition">
+                確認入帳並產生分錄
+              </button>
+              <button type="button" id="txCancelEditBtn" onclick="resetTxForm()" class="hidden px-4 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-sm rounded-xl transition">
+                取消編輯
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- 右側：日記帳與交易明細清單 (佔 7 欄) -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
+          <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900">日記帳分錄明細表</h2>
+              <p class="text-xs text-slate-500">顯示 <span id="tx-list-month-label" class="font-bold text-emerald-700">2026-03</span> 的所有交易與借貸分錄（可篩選全部月份）</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <label class="inline-flex items-center text-xs text-slate-600 cursor-pointer bg-slate-100 px-3 py-1.5 rounded-lg">
+                <input type="checkbox" id="showAllMonthsTx" onchange="renderTransactionsTable()" class="mr-1.5 rounded text-emerald-600 focus:ring-emerald-500" />
+                顯示全部月份
+              </label>
+            </div>
+          </div>
+
+          <div class="table-container flex-1">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                  <th class="py-3 px-4">日期 / 摘要</th>
+                  <th class="py-3 px-4">會計分錄（借方 / 貸方）</th>
+                  <th class="py-3 px-4 text-right">金額</th>
+                  <th class="py-3 px-4 text-center">操作</th>
+                </tr>
+              </thead>
+              <tbody id="txTableBody" class="divide-y divide-slate-100 text-sm">
+                <!-- JS 動態填入 -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ==========================================
+         畫面 3：四大財務報表 (Financial Statements)
+         ========================================== -->
+    <section id="view-statements" class="hidden space-y-6">
+      <!-- 報表控制與檢核列 -->
+      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">企業四大財務報表</h2>
+          <p class="text-xs text-slate-500">報表期間：<span id="stmt-period-label" class="font-bold text-emerald-700">2026-03</span>（損益表與現金流量表為單月發生額；資產負債表為期末累積餘額）</p>
+        </div>
+        <!-- 報表子分頁切換按鈕 -->
+        <div class="flex flex-wrap gap-1.5 bg-slate-100 p-1 rounded-xl">
+          <button onclick="switchStmtSubTab('is')" id="subtab-is" class="stmt-subtab px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition">
+            1. 損益表
+          </button>
+          <button onclick="switchStmtSubTab('bs')" id="subtab-bs" class="stmt-subtab px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">
+            2. 資產負債表
+          </button>
+          <button onclick="switchStmtSubTab('cf')" id="subtab-cf" class="stmt-subtab px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">
+            3. 現金流量表
+          </button>
+          <button onclick="switchStmtSubTab('eq')" id="subtab-eq" class="stmt-subtab px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">
+            4. 權益變動表
+          </button>
+        </div>
+      </div>
+
+      <!-- 1. 損益表 (Income Statement) -->
+      <div id="stmt-view-is" class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm max-w-4xl mx-auto">
+        <div class="text-center border-b border-slate-200 pb-4 mb-6">
+          <h3 class="text-xl font-bold text-slate-900">茶韻手作飲品店 — 綜合損益表</h3>
+          <p id="is-subtitle" class="text-xs text-slate-500 mt-1">民國 115 年 3 月份（單位：新台幣元）</p>
+        </div>
+        <div id="is-content" class="space-y-2 text-sm num-font">
+          <!-- JS 動態生成 -->
+        </div>
+      </div>
+
+      <!-- 2. 資產負債表 (Balance Sheet) -->
+      <div id="stmt-view-bs" class="hidden bg-white p-6 rounded-2xl border border-slate-200 shadow-sm max-w-5xl mx-auto">
+        <div class="text-center border-b border-slate-200 pb-4 mb-4">
+          <h3 class="text-xl font-bold text-slate-900">茶韻手作飲品店 — 資產負債表</h3>
+          <p id="bs-subtitle" class="text-xs text-slate-500 mt-1">截至 2026-03 期末止（單位：新台幣元）</p>
+        </div>
+
+        <!-- 資產 = 負債 + 權益 檢核橫幅 -->
+        <div id="bs-equation-banner" class="mb-6 p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <!-- JS 動態更新 -->
+        </div>
+
+        <div id="bs-content" class="grid grid-cols-1 md:grid-cols-2 gap-8 text-sm num-font">
+          <!-- JS 動態生成左右兩欄（資產 vs 負債及權益） -->
+        </div>
+      </div>
+
+      <!-- 3. 現金流量表 (Cash Flow Statement) -->
+      <div id="stmt-view-cf" class="hidden bg-white p-6 rounded-2xl border border-slate-200 shadow-sm max-w-4xl mx-auto">
+        <div class="text-center border-b border-slate-200 pb-4 mb-6">
+          <h3 class="text-xl font-bold text-slate-900">茶韻手作飲品店 — 現金流量表（直接法）</h3>
+          <p id="cf-subtitle" class="text-xs text-slate-500 mt-1">2026-03 單月現金收付彙總（單位：新台幣元）</p>
+        </div>
+        <div id="cf-content" class="space-y-3 text-sm num-font">
+          <!-- JS 動態生成 -->
+        </div>
+      </div>
+
+      <!-- 4. 權益變動表 (Statement of Changes in Equity) -->
+      <div id="stmt-view-eq" class="hidden bg-white p-6 rounded-2xl border border-slate-200 shadow-sm max-w-4xl mx-auto">
+        <div class="text-center border-b border-slate-200 pb-4 mb-6">
+          <h3 class="text-xl font-bold text-slate-900">茶韻手作飲品店 — 權益變動表</h3>
+          <p id="eq-subtitle" class="text-xs text-slate-500 mt-1">2026-03 業主權益變動明細（單位：新台幣元）</p>
+        </div>
+        <div id="eq-content" class="table-container text-sm num-font">
+          <!-- JS 動態生成 -->
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ==========================================
+         畫面 4：財務分析與 AI 預警 (Analysis & AI)
+         ========================================== -->
+    <section id="view-analysis" class="hidden space-y-6">
+      <!-- 財務比率指標卡片網格 -->
+      <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between mb-5 gap-2">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">財務比率分析儀表板</h2>
+            <p class="text-xs text-slate-500">明確標示計算期間與公式；分母為 0 或資料不足時自動顯示「無法計算」</p>
+          </div>
+          <span id="ratio-period-tag" class="px-3 py-1 bg-emerald-50 text-emerald-700 text-xs font-bold rounded-lg border border-emerald-200 self-start">
+            分析基準月：2026-03
+          </span>
+        </div>
+
+        <div id="ratiosGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- JS 動態填入 8 大財務比率 -->
+        </div>
+      </div>
+
+      <!-- 雙圖表區：獲利能力趨勢 + 三大活動現金流量圖 -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <h3 class="text-base font-bold text-slate-800 mb-1">每月營收、毛利、淨利趨勢圖</h3>
+          <p class="text-xs text-slate-500 mb-4">觀察飲料店營收成長與毛利侵蝕狀況</p>
+          <div class="relative h-64 w-full">
+            <canvas id="analysisProfitChart"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <h3 class="text-base font-bold text-slate-800 mb-1">每月營業、投資、籌資現金流量圖</h3>
+          <p class="text-xs text-slate-500 mb-4">檢視本業現金創造力與籌資/投資現金流向</p>
+          <div class="relative h-64 w-full">
+            <canvas id="analysisCashFlowChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- 異常預警規則設定與觸發結果 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- 左側：可調整的預警條件設定 (5 欄) -->
+        <div class="lg:col-span-5 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">⚙️ 異常預警門檻設定</h3>
+              <p class="text-xs text-slate-500">調整數值後即時重新偵測財務異常</p>
+            </div>
+            <button onclick="resetAlertRules()" class="text-xs text-slate-500 hover:text-slate-800 underline">恢復預設值</button>
+          </div>
+
+          <div class="space-y-3 text-sm">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">1. 毛利率較上月下降超過（百分點 %）</label>
+              <input type="number" id="rule-gm-drop" step="0.5" min="0" onchange="saveAlertRules()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl num-font" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">2. 營業費用較上月暴增超過（%）</label>
+              <input type="number" id="rule-opex-jump" step="1" min="0" onchange="saveAlertRules()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl num-font" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">3. 期末現金安全水位下限（新台幣元）</label>
+              <input type="number" id="rule-min-cash" step="5000" min="0" onchange="saveAlertRules()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl num-font" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">4. 流動比率最低警戒線（倍）</label>
+              <input type="number" id="rule-min-cr" step="0.1" min="0" onchange="saveAlertRules()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl num-font" />
+            </div>
+          </div>
+
+          <!-- 觸發之預警清單 -->
+          <div class="pt-3 border-t border-slate-200">
+            <h4 class="text-xs font-bold text-slate-500 uppercase mb-2">即時異常偵測結果</h4>
+            <div id="triggeredAlertsList" class="space-y-2.5">
+              <!-- JS 動態填入 -->
+            </div>
+          </div>
+        </div>
+
+        <!-- 右側：智慧財務診斷與 Gemini AI 介面 (7 欄) -->
+        <div class="lg:col-span-7 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-5">
+          <div class="space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <span>📊 規則式財務分析（Rule-Based Analysis）</span>
+                  <span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[11px] font-bold rounded">免 API Key・門檻公式引擎</span>
+                </h3>
+                <p class="text-xs text-slate-500 mt-0.5">依據設定門檻與財務公式自動產生，嚴格區分「已計算的事實」與「可能原因」</p>
+              </div>
+            </div>
+
+            <!-- 內建規則引擎生成的結構化分析（免 API Key） -->
+            <div id="ruleBasedAnalysisOutput" class="space-y-4 text-sm">
+              <!-- JS 動態生成 -->
+            </div>
+          </div>
+
+          <!-- 預留 Gemini API 選用擴充介面（不將 API Key 寫死在程式中或 localStorage） -->
+          <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <span class="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+                <span>✨ Gemini AI 分析（實際呼叫 Google Gemini API）</span>
+              </span>
+              <span class="text-[11px] text-rose-600 font-medium">🔒 Key 僅存於本次分頁記憶體，不寫入程式碼或 localStorage</span>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input type="password" id="geminiApiKeyInput" autocomplete="off" placeholder="請貼上您的 Gemini API Key (AIzaSy...)" class="flex-1 px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 outline-none" />
+              <button onclick="callGeminiAnalysis()" id="geminiBtn" class="px-4 py-2 bg-indigo-900 hover:bg-indigo-800 text-white text-xs font-semibold rounded-lg transition whitespace-nowrap">
+                執行 Gemini AI 分析
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-500 leading-relaxed">
+              <strong>資安與架構說明：</strong>本展示版由瀏覽器端直接呼叫 API，僅限個人本機或課堂 Demo 測試使用；若要正式公開給外部使用者，應改由後端伺服器（如 Node.js / Python / Cloudflare Workers）保存 API Key 並代為轉發請求，避免金鑰在瀏覽器網路封包中暴露。
+            </p>
+            <div id="geminiResponseBox" class="hidden p-3.5 bg-white border border-indigo-200 rounded-lg text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+              <!-- Gemini 回覆顯示區 -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==========================================
+       彈跳視窗 1：期初開帳設定 Modal
+       ========================================== -->
+  <div id="openingModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-xl border border-slate-200">
+      <div class="p-5 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white z-10">
+        <div>
+          <h3 class="text-lg font-bold text-slate-900">期初開帳餘額設定</h3>
+          <p class="text-xs text-slate-500">依會計恆等式「資產 ＝ 負債 ＋ 業主權益」自動計算期初業主資本</p>
+        </div>
+        <button onclick="closeOpeningModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">✕</button>
+      </div>
+
+      <form onsubmit="saveOpeningBalances(event)" class="p-5 space-y-5 text-sm">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+          <!-- 左欄：期初資產 -->
+          <div class="space-y-3">
+            <h4 class="font-bold text-emerald-700 border-b border-emerald-100 pb-1">一、期初資產科目</h4>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">1111 庫存現金</label>
+              <input type="number" id="open-cash" min="0" required oninput="recalcOpeningEquity()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg num-font" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">1112 銀行存款</label>
+              <input type="number" id="open-bank" min="0" required oninput="recalcOpeningEquity()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg num-font" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">1131 應收帳款</label>
+              <input type="number" id="open-ar" min="0" required oninput="recalcOpeningEquity()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg num-font" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">1141 存貨（茶葉/鮮奶/包材）</label>
+              <input type="number" id="open-inv" min="0" required oninput="recalcOpeningEquity()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg num-font" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">1411 機器設備（製冰機/萃茶機）</label>
+              <input type="number" id="open-equip" min="0" required oninput="recalcOpeningEquity()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg num-font" />
+            </div>
+          </div>
+
+          <!-- 右欄：期初負債與自動平衡權益 -->
+          <div class="space-y-3 flex flex-col justify-between">
+            <div class="space-y-3">
+              <h4 class="font-bold text-rose-700 border-b border-rose-100 pb-1">二、期初負債科目</h4>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">2141 應付帳款</label>
+                <input type="number" id="open-ap" min="0" required oninput="recalcOpeningEquity()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg num-font" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">2111 短期借款</label>
+                <input type="number" id="open-shortDebt" min="0" required oninput="recalcOpeningEquity()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg num-font" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">2211 長期借款</label>
+                <input type="number" id="open-longDebt" min="0" required oninput="recalcOpeningEquity()" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg num-font" />
+              </div>
+            </div>
+
+            <!-- 恆等式自動計算框 -->
+            <div class="p-4 bg-slate-900 text-white rounded-xl space-y-2">
+              <div class="flex justify-between text-xs text-slate-400">
+                <span>期初資產總額：</span>
+                <span id="open-sum-assets" class="font-bold text-emerald-400 num-font">$0</span>
+              </div>
+              <div class="flex justify-between text-xs text-slate-400">
+                <span>期初負債總額：</span>
+                <span id="open-sum-liab" class="font-bold text-rose-400 num-font">$0</span>
+              </div>
+              <div class="border-t border-slate-700 pt-2 flex justify-between text-sm font-bold">
+                <span>自動計算期初業主資本：</span>
+                <span id="open-calc-equity" class="text-amber-400 num-font">$0</span>
+              </div>
+              <p id="open-equity-warning" class="hidden text-[11px] text-rose-400">⚠️ 警告：期初負債大於資產，期初權益為負數（資不抵債）。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+          <button type="button" onclick="closeOpeningModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl">取消</button>
+          <button type="submit" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow">儲存期初設定</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       彈跳視窗 2：重設示範資料確認 Modal (取代 confirm)
+       ========================================== -->
+  <div id="resetModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
+      <div class="flex items-center gap-3 text-amber-600">
+        <span class="text-2xl">🔄</span>
+        <h3 class="text-lg font-bold text-slate-900">重設為「茶韻手作飲品店」示範資料？</h3>
+      </div>
+      <p class="text-sm text-slate-600 leading-relaxed">
+        這將會清除您目前自行新增的交易與設定，並還原為內建的 3 個月（2026-01 至 2026-03）完整示範帳冊，方便您重新進行專題簡報與操作展示。
+      </p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeResetModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold rounded-xl">取消</button>
+        <button onclick="confirmResetDemoData()" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl shadow">確認重設資料</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       核心 JavaScript 會計與財務分析引擎
+       ========================================== -->
+  <script>
+    /**
+     * 1. 會計科目表與交易範本定義 (符合台灣商業會計準則)
+     */
+    const ACCOUNTS = {
+      '1111': { name: '庫存現金', type: 'ASSET', subtype: 'CURRENT_ASSET', isCash: true },
+      '1112': { name: '銀行存款', type: 'ASSET', subtype: 'CURRENT_ASSET', isCash: true },
+      '1131': { name: '應收帳款', type: 'ASSET', subtype: 'CURRENT_ASSET', isCash: false },
+      '1141': { name: '存貨', type: 'ASSET', subtype: 'CURRENT_ASSET', isCash: false },
+      '1411': { name: '機器設備', type: 'ASSET', subtype: 'NON_CURRENT_ASSET', isCash: false },
+      '2111': { name: '短期借款', type: 'LIABILITY', subtype: 'CURRENT_LIABILITY', isCash: false },
+      '2141': { name: '應付帳款', type: 'LIABILITY', subtype: 'CURRENT_LIABILITY', isCash: false },
+      '2211': { name: '長期借款', type: 'LIABILITY', subtype: 'NON_CURRENT_LIABILITY', isCash: false },
+      '3111': { name: '業主資本', type: 'EQUITY', subtype: 'EQUITY', isCash: false },
+      '4111': { name: '銷貨收入', type: 'REVENUE', subtype: 'OPERATING_REVENUE', isCash: false },
+      '5111': { name: '銷貨成本', type: 'EXPENSE', subtype: 'COGS', isCash: false },
+      '6111': { name: '薪資支出', type: 'EXPENSE', subtype: 'OPERATING_EXPENSE', isCash: false },
+      '6112': { name: '租金支出', type: 'EXPENSE', subtype: 'OPERATING_EXPENSE', isCash: false },
+      '6113': { name: '水電瓦斯費', type: 'EXPENSE', subtype: 'OPERATING_EXPENSE', isCash: false },
+      '6114': { name: '廣告行銷費', type: 'EXPENSE', subtype: 'OPERATING_EXPENSE', isCash: false }
+    };
+
+    const TX_TEMPLATES = {
+      SALE_CASH: {
+        label: '現金銷售飲料',
+        debit: '1111', credit: '4111', cfCategory: 'OPERATING', cfLabel: '營業活動（銷貨收現）',
+        hint: '門市收現增加資產「庫存現金」，同時認列「銷貨收入」。提醒：請記得另行登錄「結轉售出飲料原料成本」。'
+      },
+      SALE_BANK: {
+        label: '行動支付/刷卡銷售飲料',
+        debit: '1112', credit: '4111', cfCategory: 'OPERATING', cfLabel: '營業活動（銀行收款）',
+        hint: 'LINE Pay / 刷卡款項匯入銀行帳戶，借記「銀行存款」，貸記「銷貨收入」。'
+      },
+      SALE_CREDIT: {
+        label: '企業外送月結（賒銷）',
+        debit: '1131', credit: '4111', cfCategory: 'NONE', cfLabel: '非現金交易（尚未收現）',
+        hint: '企業訂購飲料採月結付款，尚未收到現金，借記「應收帳款」，不影響當期現金流量。'
+      },
+      COLLECT_AR: {
+        label: '收回應收帳款',
+        debit: '1112', credit: '1131', cfCategory: 'OPERATING', cfLabel: '營業活動（應收帳款收現）',
+        hint: '收到企業匯入的月結飲料款，資產「銀行存款」增加、「應收帳款」減少，列入營業活動現金流入。'
+      },
+      PURCHASE_CASH: {
+        label: '現金採購茶葉/鮮奶原料',
+        debit: '1141', credit: '1111', cfCategory: 'OPERATING', cfLabel: '營業活動（進貨付現）',
+        hint: '重要原則：採購原料尚未售出前，先列為流動資產「存貨」，不可直接列為費用或銷貨成本！'
+      },
+      PURCHASE_CREDIT: {
+        label: '向供應商賒購原料',
+        debit: '1141', credit: '2141', cfCategory: 'NONE', cfLabel: '非現金交易（賒購進貨）',
+        hint: '原料入庫增加「存貨」，同時產生流動負債「應付帳款」，尚未支付現金。'
+      },
+      PAY_AP: {
+        label: '支付原料供應商貨款',
+        debit: '2141', credit: '1112', cfCategory: 'OPERATING', cfLabel: '營業活動（償付應付帳款）',
+        hint: '匯款支付先前賒購的原料貨款，負債「應付帳款」減少、「銀行存款」減少。'
+      },
+      RECORD_COGS: {
+        label: '結轉售出飲料原料成本',
+        debit: '5111', credit: '1141', cfCategory: 'NONE', cfLabel: '非現金交易（成本結轉）',
+        hint: '配合原則：依據實際售出杯數耗用的茶葉、鮮奶與杯材，由「存貨」轉列「銷貨成本」，直接影響毛利。'
+      },
+      EXP_SALARY: {
+        label: '支付門市人員薪資',
+        debit: '6111', credit: '1112', cfCategory: 'OPERATING', cfLabel: '營業活動（支付薪資費用）',
+        hint: '匯款發放正職與工讀生薪資，認列營業費用「薪資支出」，減少銀行存款。'
+      },
+      EXP_RENT: {
+        label: '支付店面租金',
+        debit: '6112', credit: '1112', cfCategory: 'OPERATING', cfLabel: '營業活動（支付租金費用）',
+        hint: '支付店面月租金，認列營業費用「租金支出」。'
+      },
+      EXP_UTILITY: {
+        label: '支付門市水電瓦斯費',
+        debit: '6113', credit: '1111', cfCategory: 'OPERATING', cfLabel: '營業活動（支付水電費用）',
+        hint: '支付製冰機與門市水電費，認列營業費用「水電瓦斯費」。'
+      },
+      EXP_MARKETING: {
+        label: '支付外送平台廣告行銷費',
+        debit: '6114', credit: '1112', cfCategory: 'OPERATING', cfLabel: '營業活動（支付行銷費用）',
+        hint: '支付 UberEats / Foodpanda 促銷廣告費，認列營業費用「廣告行銷費」。'
+      },
+      OWNER_INVEST: {
+        label: '業主投入資本',
+        debit: '1112', credit: '3111', cfCategory: 'FINANCING', cfLabel: '籌資活動（業主增資）',
+        hint: '老闆匯入資金擴充營運，增加「銀行存款」與「業主資本」，屬於籌資活動現金流入。'
+      },
+      BUY_EQUIPMENT: {
+        label: '現金購置製冰機/封口機設備',
+        debit: '1411', credit: '1112', cfCategory: 'INVESTING', cfLabel: '投資活動（購置固定資產）',
+        hint: '購置營業用機器設備屬於長期資產「機器設備」，現金流出歸類為「投資活動」。'
+      },
+      BORROW_SHORT: {
+        label: '向銀行借入短期週轉金',
+        debit: '1112', credit: '2111', cfCategory: 'FINANCING', cfLabel: '籌資活動（舉借短期借款）',
+        hint: '借入短期借款增加「銀行存款」與「短期借款」，屬於籌資活動現金流入。'
+      },
+      REPAY_SHORT: {
+        label: '償還銀行短期借款本金',
+        debit: '2111', credit: '1112', cfCategory: 'FINANCING', cfLabel: '籌資活動（償還借款本金）',
+        hint: '會計核心觀念：償還借款「本金」是負債減少，絕對不能列為損益表的費用！現金流出列為籌資活動。'
+      },
+      REPAY_LONG: {
+        label: '償還銀行長期借款本金',
+        debit: '2211', credit: '1112', cfCategory: 'FINANCING', cfLabel: '籌資活動（償還長期借款）',
+        hint: '償還長期借款本金減少「長期借款」負債與「銀行存款」，不影響損益表淨利。'
+      }
+    };
+
+    /**
+     * 2. 系統狀態與預設示範資料 (localStorage 儲存)
+     */
+    const STORAGE_KEY = 'beverage_smart_accounting_v1';
+
+    const DEFAULT_OPENING = {
+      cash: 80000,       // 庫存現金
+      bank: 320000,      // 銀行存款
+      ar: 20000,         // 應收帳款
+      inv: 60000,        // 存貨
+      equip: 320000,     // 機器設備 (總資產 = 800,000)
+      ap: 30000,         // 應付帳款
+      shortDebt: 70000,  // 短期借款
+      longDebt: 200000   // 長期借款 (總負債 = 300,000 => 期初業主資本 = 500,000)
+    };
+
+    const DEFAULT_ALERT_RULES = {
+      gmDropThreshold: 3.0,      // 毛利率較上月下降超過 3 個百分點
+      opexJumpThreshold: 15.0,   // 營業費用較上月增加超過 15%
+      minCashThreshold: 250000,  // 期末現金低於 250,000 元
+      minCurrentRatio: 1.5       // 流動比率低於 1.5 倍
+    };
+
+    // 內建 3 個月手搖飲店示範資料（設計為 2026-03 出現鮮奶漲價與行銷費用增加，方便上台展示預警與診斷）
+    const DEFAULT_TRANSACTIONS = [
+      // --- 2026-01 (穩健獲利期：毛利率約 68.0%) ---
+      { id: 'tx-101', date: '2026-01-05', type: 'PURCHASE_CASH', desc: '向茶廠採購高山青茶與紅茶葉', amount: 45000 },
+      { id: 'tx-102', date: '2026-01-12', type: 'SALE_CASH', desc: '門市上半月現金銷售飲料', amount: 140000 },
+      { id: 'tx-103', date: '2026-01-18', type: 'SALE_BANK', desc: '行動支付與外送平台營收撥款', amount: 110000 },
+      { id: 'tx-104', date: '2026-01-25', type: 'RECORD_COGS', desc: '結轉一月份售出飲料原料成本', amount: 80000 },
+      { id: 'tx-105', date: '2026-01-28', type: 'EXP_SALARY', desc: '發放一月份門市人員薪資', amount: 68000 },
+      { id: 'tx-106', date: '2026-01-29', type: 'EXP_RENT', desc: '支付一月份店面租金', amount: 35000 },
+      { id: 'tx-107', date: '2026-01-30', type: 'EXP_UTILITY', desc: '支付一月份水電瓦斯費', amount: 12000 },
+
+      // --- 2026-02 (春節旺季成長：毛利率約 68.9%) ---
+      { id: 'tx-201', date: '2026-02-03', type: 'PURCHASE_CREDIT', desc: '向牧場與供應商賒購鮮奶與珍珠原料', amount: 95000 },
+      { id: 'tx-202', date: '2026-02-14', type: 'SALE_CASH', desc: '春節連假門市現金銷售飲料', amount: 180000 },
+      { id: 'tx-203', date: '2026-02-18', type: 'SALE_CREDIT', desc: '科學園區企業下午茶月結訂單', amount: 40000 },
+      { id: 'tx-204', date: '2026-02-20', type: 'SALE_BANK', desc: '二月份行動支付與刷卡營收', amount: 100000 },
+      { id: 'tx-205', date: '2026-02-24', type: 'PAY_AP', desc: '支付供應商鮮奶原料貨款', amount: 75000 },
+      { id: 'tx-206', date: '2026-02-26', type: 'RECORD_COGS', desc: '結轉二月份售出飲料原料成本', amount: 99500 },
+      { id: 'tx-207', date: '2026-02-27', type: 'EXP_SALARY', desc: '發放二月份薪資（含春節加班費）', amount: 78000 },
+      { id: 'tx-208', date: '2026-02-28', type: 'EXP_RENT', desc: '支付二月份店面租金', amount: 35000 },
+      { id: 'tx-209', date: '2026-02-28', type: 'EXP_UTILITY', desc: '支付二月份水電費', amount: 13000 },
+      { id: 'tx-210', date: '2026-02-28', type: 'REPAY_LONG', desc: '償還銀行創業長期借款本金', amount: 20000 },
+
+      // --- 2026-03 (當前分析月：鮮奶漲價導致毛利率下滑 + 平台廣告費大增，觸發異常預警！) ---
+      { id: 'tx-301', date: '2026-03-04', type: 'COLLECT_AR', desc: '收到科學園區企業二月月結款', amount: 40000 },
+      { id: 'tx-302', date: '2026-03-08', type: 'PURCHASE_CASH', desc: '採購春季鮮奶、水果與茶葉原料', amount: 125000 },
+      { id: 'tx-303', date: '2026-03-10', type: 'BUY_EQUIPMENT', desc: '購置新款全自動果糖機與封口機', amount: 65000 },
+      { id: 'tx-304', date: '2026-03-15', type: 'SALE_CASH', desc: '三月份門市現金銷售飲料', amount: 165000 },
+      { id: 'tx-305', date: '2026-03-22', type: 'SALE_BANK', desc: '三月份行動支付與外送平台營收', amount: 115000 },
+      { id: 'tx-306', date: '2026-03-26', type: 'RECORD_COGS', desc: '結轉三月份售出飲料原料成本（鮮奶進價上漲）', amount: 108000 },
+      { id: 'tx-307', date: '2026-03-28', type: 'EXP_SALARY', desc: '發放三月份門市人員薪資', amount: 75000 },
+      { id: 'tx-308', date: '2026-03-29', type: 'EXP_RENT', desc: '支付三月份店面租金', amount: 35000 },
+      { id: 'tx-309', date: '2026-03-30', type: 'EXP_UTILITY', desc: '支付三月份水電費', amount: 14000 },
+      { id: 'tx-310', date: '2026-03-31', type: 'EXP_MARKETING', desc: '支付外送平台首頁曝光與買一送一廣告費', amount: 28000 }
+    ];
+
+    let appState = {
+      opening: { ...DEFAULT_OPENING },
+      transactions: [],
+      alertRules: { ...DEFAULT_ALERT_RULES },
+      selectedMonth: '2026-03'
+    };
+
+    // Chart.js 實例儲存
+    let charts = {
+      dashProfit: null,
+      analysisProfit: null,
+      analysisCashFlow: null
+    };
+
+    /**
+     * 3. 初始化與 localStorage 讀寫
+     */
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          appState.opening = { ...DEFAULT_OPENING, ...(parsed.opening || {}) };
+          appState.transactions = Array.isArray(parsed.transactions) ? parsed.transactions : [...DEFAULT_TRANSACTIONS];
+          appState.alertRules = { ...DEFAULT_ALERT_RULES, ...(parsed.alertRules || {}) };
+          appState.selectedMonth = parsed.selectedMonth || '2026-03';
+        } else {
+          appState.transactions = JSON.parse(JSON.stringify(DEFAULT_TRANSACTIONS));
+          saveState();
+        }
+      } catch (e) {
+        console.error('讀取 localStorage 失敗，使用預設資料', e);
+        appState.transactions = JSON.parse(JSON.stringify(DEFAULT_TRANSACTIONS));
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (e) {
+        showToast('儲存資料至瀏覽器失敗，請檢查儲存空間。', 'error');
+      }
+    }
+
+    /**
+     * 4. 核心會計計算引擎 (根據期初與交易分錄動態彙算)
+     */
+    function getAvailableMonths() {
+      const monthSet = new Set(['2026-01', '2026-02', '2026-03']);
+      appState.transactions.forEach(tx => {
+        if (tx.date && tx.date.length >= 7) {
+          monthSet.add(tx.date.slice(0, 7));
+        }
+      });
+      return Array.from(monthSet).sort();
+    }
+
+    function getPreviousMonth(monthStr) {
+      const months = getAvailableMonths();
+      const idx = months.indexOf(monthStr);
+      if (idx > 0) return months[idx - 1];
+      // 若為清單第一個月，推算自然上月
+      const [y, m] = monthStr.split('-').map(Number);
+      if (m === 1) return `${y - 1}-12`;
+      return `${y}-${String(m - 1).padStart(2, '0')}`;
+    }
+
+    // 計算指定月份的「單月損益、現金流」與「截至該月末的資產負債表」
+    function calculateFinancialsForMonth(targetMonth) {
+      // 期初餘額
+      const openAssets = appState.opening.cash + appState.opening.bank + appState.opening.ar + appState.opening.inv + appState.opening.equip;
+      const openLiab = appState.opening.ap + appState.opening.shortDebt + appState.opening.longDebt;
+      const openEquity = openAssets - openLiab;
+
+      // 累計至 targetMonth 期末的各科目餘額 (資產負債表用)
+      const cumBalances = {
+        '1111': appState.opening.cash,
+        '1112': appState.opening.bank,
+        '1131': appState.opening.ar,
+        '1141': appState.opening.inv,
+        '1411': appState.opening.equip,
+        '2111': appState.opening.shortDebt,
+        '2141': appState.opening.ap,
+        '2211': appState.opening.longDebt,
+        '3111': openEquity
+      };
+
+      // 單月發生額 (損益表、現金流量表、權益變動表用)
+      const monthFlow = {
+        revenue: 0,
+        cogs: 0,
+        expSalary: 0,
+        expRent: 0,
+        expUtility: 0,
+        expMarketing: 0,
+        ownerInvest: 0,
+        cfOperatingIn: 0,
+        cfOperatingOut: 0,
+        cfInvestingIn: 0,
+        cfInvestingOut: 0,
+        cfFinancingIn: 0,
+        cfFinancingOut: 0,
+        cfDetails: {
+          OPERATING: [],
+          INVESTING: [],
+          FINANCING: []
+        }
+      };
+
+      // 累計至上個月底的保留盈餘（前期淨利累積）
+      let priorRetainedEarnings = 0;
+
+      // 紀錄 targetMonth 月初（即上個月底）之資產與權益餘額，供計算平均總資產與平均總權益
+      const beginningBalances = { ...cumBalances };
+      let beginningPriorRE = 0;
+
+      // 排序交易以確保順序一致
+      const sortedTx = [...appState.transactions].sort((a, b) => a.date.localeCompare(b.date));
+
+      sortedTx.forEach(tx => {
+        const txMonth = tx.date.slice(0, 7);
+        if (txMonth > targetMonth) return; // 超過目標月份的未來交易不計入
+
+        const tpl = TX_TEMPLATES[tx.type];
+        if (!tpl) return;
+        const amt = Number(tx.amount) || 0;
+        const debitAcc = ACCOUNTS[tpl.debit];
+        const creditAcc = ACCOUNTS[tpl.credit];
+
+        // 1. 更新資產負債權益類科目的期末餘額
+        if (cumBalances.hasOwnProperty(tpl.debit)) {
+          if (debitAcc.type === 'ASSET') cumBalances[tpl.debit] += amt;
+          else cumBalances[tpl.debit] -= amt; // 負債或權益借方為減少
+        }
+        if (cumBalances.hasOwnProperty(tpl.credit)) {
+          if (creditAcc.type === 'ASSET') cumBalances[tpl.credit] -= amt;
+          else cumBalances[tpl.credit] += amt; // 負債或權益貸方為增加
+        }
+
+        // 2. 損益類科目處理
+        if (txMonth < targetMonth) {
+          // 前期損益滾入期初累積盈餘
+          if (tpl.credit === '4111') priorRetainedEarnings += amt;
+          if (debitAcc.type === 'EXPENSE') priorRetainedEarnings -= amt;
+
+          // 同步更新月初（上月末）快照
+          if (beginningBalances.hasOwnProperty(tpl.debit)) {
+            if (debitAcc.type === 'ASSET') beginningBalances[tpl.debit] += amt;
+            else beginningBalances[tpl.debit] -= amt;
+          }
+          if (beginningBalances.hasOwnProperty(tpl.credit)) {
+            if (creditAcc.type === 'ASSET') beginningBalances[tpl.credit] -= amt;
+            else beginningBalances[tpl.credit] += amt;
+          }
+          beginningPriorRE = priorRetainedEarnings;
+        } else if (txMonth === targetMonth) {
+          // 本月損益與權益變動
+          if (tpl.credit === '4111') monthFlow.revenue += amt;
+          if (tpl.debit === '5111') monthFlow.cogs += amt;
+          if (tpl.debit === '6111') monthFlow.expSalary += amt;
+          if (tpl.debit === '6112') monthFlow.expRent += amt;
+          if (tpl.debit === '6113') monthFlow.expUtility += amt;
+          if (tpl.debit === '6114') monthFlow.expMarketing += amt;
+          if (tpl.credit === '3111') monthFlow.ownerInvest += amt;
+
+          // 本月現金流量分類（判斷借方或貸方是否為現金科目 1111 或 1112）
+          const isDebitCash = debitAcc.isCash;
+          const isCreditCash = creditAcc.isCash;
+          if (isDebitCash && !isCreditCash) {
+            // 現金流入
+            if (tpl.cfCategory === 'OPERATING') {
+              monthFlow.cfOperatingIn += amt;
+              monthFlow.cfDetails.OPERATING.push({ date: tx.date, desc: tx.desc, amount: amt });
+            } else if (tpl.cfCategory === 'INVESTING') {
+              monthFlow.cfInvestingIn += amt;
+              monthFlow.cfDetails.INVESTING.push({ date: tx.date, desc: tx.desc, amount: amt });
+            } else if (tpl.cfCategory === 'FINANCING') {
+              monthFlow.cfFinancingIn += amt;
+              monthFlow.cfDetails.FINANCING.push({ date: tx.date, desc: tx.desc, amount: amt });
+            }
+          } else if (isCreditCash && !isDebitCash) {
+            // 現金流出
+            if (tpl.cfCategory === 'OPERATING') {
+              monthFlow.cfOperatingOut += amt;
+              monthFlow.cfDetails.OPERATING.push({ date: tx.date, desc: tx.desc, amount: -amt });
+            } else if (tpl.cfCategory === 'INVESTING') {
+              monthFlow.cfInvestingOut += amt;
+              monthFlow.cfDetails.INVESTING.push({ date: tx.date, desc: tx.desc, amount: -amt });
+            } else if (tpl.cfCategory === 'FINANCING') {
+              monthFlow.cfFinancingOut += amt;
+              monthFlow.cfDetails.FINANCING.push({ date: tx.date, desc: tx.desc, amount: -amt });
+            }
+          }
+        }
+      });
+
+      // 彙總單月損益表數據
+      const grossProfit = monthFlow.revenue - monthFlow.cogs;
+      const totalOpex = monthFlow.expSalary + monthFlow.expRent + monthFlow.expUtility + monthFlow.expMarketing;
+      const operatingIncome = grossProfit - totalOpex;
+      const netIncome = operatingIncome; // 假設無業外損益與所得稅
+
+      // 彙總單月現金流量表數據
+      const netOperatingCF = monthFlow.cfOperatingIn - monthFlow.cfOperatingOut;
+      const netInvestingCF = monthFlow.cfInvestingIn - monthFlow.cfInvestingOut;
+      const netFinancingCF = monthFlow.cfFinancingIn - monthFlow.cfFinancingOut;
+      const netCashChange = netOperatingCF + netInvestingCF + netFinancingCF;
+      const endingCash = cumBalances['1111'] + cumBalances['1112'];
+      const beginningCash = endingCash - netCashChange;
+
+      // 彙總期末資產負債表數據
+      const currentAssets = cumBalances['1111'] + cumBalances['1112'] + cumBalances['1131'] + cumBalances['1141'];
+      const nonCurrentAssets = cumBalances['1411'];
+      const totalAssets = currentAssets + nonCurrentAssets;
+
+      const currentLiabilities = cumBalances['2111'] + cumBalances['2141'];
+      const nonCurrentLiabilities = cumBalances['2211'];
+      const totalLiabilities = currentLiabilities + nonCurrentLiabilities;
+
+      const endingRetainedEarnings = priorRetainedEarnings + netIncome;
+      const totalEquity = cumBalances['3111'] + endingRetainedEarnings;
+      const totalLiabAndEquity = totalLiabilities + totalEquity;
+      const balanceDiff = totalAssets - totalLiabAndEquity;
+
+      // 計算月初總資產、月初總權益與期初期末平均數
+      const beginningTotalAssets = beginningBalances['1111'] + beginningBalances['1112'] + beginningBalances['1131'] + beginningBalances['1141'] + beginningBalances['1411'];
+      const beginningTotalEquity = beginningBalances['3111'] + beginningPriorRE;
+      const avgTotalAssets = (beginningTotalAssets + totalAssets) / 2;
+      const avgTotalEquity = (beginningTotalEquity + totalEquity) / 2;
+
+      // 計算財務比率（防護分母為 0 或資料不足）
+      const calcRatio = (num, den, isPercent = true) => {
+        if (den === 0 || den === null || den === undefined || isNaN(den)) return null;
+        const val = (num / den) * (isPercent ? 100 : 1);
+        return isFinite(val) ? val : null;
+      };
+
+      const quickAssets = cumBalances['1111'] + cumBalances['1112'] + cumBalances['1131']; // 流動資產扣除存貨
+
+      const ratios = {
+        grossMargin: calcRatio(grossProfit, monthFlow.revenue, true),
+        operatingMargin: calcRatio(operatingIncome, monthFlow.revenue, true),
+        netMargin: calcRatio(netIncome, monthFlow.revenue, true),
+        currentRatio: calcRatio(currentAssets, currentLiabilities, false),
+        quickRatio: calcRatio(quickAssets, currentLiabilities, false),
+        debtRatio: calcRatio(totalLiabilities, totalAssets, true),
+        roa: avgTotalAssets > 0 ? calcRatio(netIncome, avgTotalAssets, true) : null,
+        roe: avgTotalEquity > 0 ? calcRatio(netIncome, avgTotalEquity, true) : null,
+        beginningTotalAssets,
+        endingTotalAssets: totalAssets,
+        avgTotalAssets,
+        beginningTotalEquity,
+        endingTotalEquity: totalEquity,
+        avgTotalEquity
+      };
+
+      return {
+        month: targetMonth,
+        is: {
+          revenue: monthFlow.revenue,
+          cogs: monthFlow.cogs,
+          grossProfit,
+          expSalary: monthFlow.expSalary,
+          expRent: monthFlow.expRent,
+          expUtility: monthFlow.expUtility,
+          expMarketing: monthFlow.expMarketing,
+          totalOpex,
+          operatingIncome,
+          netIncome
+        },
+        bs: {
+          cash: cumBalances['1111'],
+          bank: cumBalances['1112'],
+          totalCash: endingCash,
+          ar: cumBalances['1131'],
+          inv: cumBalances['1141'],
+          currentAssets,
+          equip: cumBalances['1411'],
+          nonCurrentAssets,
+          totalAssets,
+          ap: cumBalances['2141'],
+          shortDebt: cumBalances['2111'],
+          currentLiabilities,
+          longDebt: cumBalances['2211'],
+          nonCurrentLiabilities,
+          totalLiabilities,
+          capital: cumBalances['3111'],
+          priorRetainedEarnings,
+          currentNetIncome: netIncome,
+          endingRetainedEarnings,
+          totalEquity,
+          totalLiabAndEquity,
+          balanceDiff
+        },
+        cf: {
+          beginningCash,
+          operatingIn: monthFlow.cfOperatingIn,
+          operatingOut: monthFlow.cfOperatingOut,
+          netOperatingCF,
+          investingIn: monthFlow.cfInvestingIn,
+          investingOut: monthFlow.cfInvestingOut,
+          netInvestingCF,
+          financingIn: monthFlow.cfFinancingIn,
+          financingOut: monthFlow.cfFinancingOut,
+          netFinancingCF,
+          netCashChange,
+          endingCash,
+          details: monthFlow.cfDetails
+        },
+        eq: {
+          beginningCapital: cumBalances['3111'] - monthFlow.ownerInvest,
+          ownerInvest: monthFlow.ownerInvest,
+          endingCapital: cumBalances['3111'],
+          beginningRE: priorRetainedEarnings,
+          netIncome,
+          endingRE: endingRetainedEarnings,
+          beginningTotalEquity: (cumBalances['3111'] - monthFlow.ownerInvest) + priorRetainedEarnings,
+          endingTotalEquity: totalEquity
+        },
+        ratios
+      };
+    }
+
+    /**
+     * 5. 異常預警與事實查核 AI 規則引擎
+     */
+    function evaluateAlertsAndInsights(currentData, prevData) {
+      const rules = appState.alertRules;
+      const alerts = [];
+
+      // 條件 1：毛利率較上月下降
+      if (prevData && currentData.ratios.grossMargin !== null && prevData.ratios.grossMargin !== null) {
+        const gmDrop = prevData.ratios.grossMargin - currentData.ratios.grossMargin;
+        if (gmDrop > rules.gmDropThreshold) {
+          alerts.push({
+            id: 'GM_DROP',
+            severity: 'high',
+            title: '毛利率較上月顯著下滑',
+            reason: `本月毛利率為 ${currentData.ratios.grossMargin.toFixed(1)}%，較上月（${prevData.ratios.grossMargin.toFixed(1)}%）下滑 ${gmDrop.toFixed(1)} 個百分點，超過設定警戒值（${rules.gmDropThreshold}%）。`,
+            fact: `本月營收 $${fmt(currentData.is.revenue)}、銷貨成本 $${fmt(currentData.is.cogs)}（成本率 ${(100 - currentData.ratios.grossMargin).toFixed(1)}%）；上月銷貨成本為 $${fmt(prevData.is.cogs)}。`,
+            possibleCause: '可能原因包含鮮奶、茶葉等原物料進貨成本上漲、促銷活動導致平均單價下降，或原料耗損率偏高。'
+          });
+        }
+      }
+
+      // 條件 2：營業費用突然增加
+      if (prevData && prevData.is.totalOpex > 0) {
+        const opexGrowth = ((currentData.is.totalOpex - prevData.is.totalOpex) / prevData.is.totalOpex) * 100;
+        if (opexGrowth > rules.opexJumpThreshold) {
+          alerts.push({
+            id: 'OPEX_JUMP',
+            severity: 'medium',
+            title: '營業費用較上月大幅增加',
+            reason: `本月營業費用總額為 $${fmt(currentData.is.totalOpex)}，較上月（$${fmt(prevData.is.totalOpex)}）增加 ${opexGrowth.toFixed(1)}%，超過設定警戒值（${rules.opexJumpThreshold}%）。`,
+            fact: `本月費用明細：薪資 $${fmt(currentData.is.expSalary)}、租金 $${fmt(currentData.is.expRent)}、水電 $${fmt(currentData.is.expUtility)}、廣告行銷 $${fmt(currentData.is.expMarketing)}（上月行銷費為 $${fmt(prevData.is.expMarketing)}）。`,
+            possibleCause: '可能原因為外送平台廣告抽成與行銷加碼、加班工時增加或季節性電費上升。'
+          });
+        }
+      }
+
+      // 條件 3：期末現金餘額偏低
+      if (currentData.bs.totalCash < rules.minCashThreshold) {
+        alerts.push({
+          id: 'LOW_CASH',
+          severity: 'high',
+          title: '期末現金及約當現金低於安全水位',
+          reason: `截至 ${currentData.month} 期末，現金與銀行存款合計為 $${fmt(currentData.bs.totalCash)}，低於設定安全下限（$${fmt(rules.minCashThreshold)}）。`,
+          fact: `本月現金淨變動為 ${currentData.cf.netCashChange >= 0 ? '+' : ''}$${fmt(currentData.cf.netCashChange)}（營業現金流 $${fmt(currentData.cf.netOperatingCF)}、投資現金流 $${fmt(currentData.cf.netInvestingCF)}、籌資現金流 $${fmt(currentData.cf.netFinancingCF)}）。`,
+          possibleCause: '可能原因為單月購置機器設備大額資本支出、大量現金囤貨或營業費用支出集中所致。'
+        });
+      }
+
+      // 條件 4：流動比率偏低
+      if (currentData.ratios.currentRatio !== null && currentData.ratios.currentRatio < rules.minCurrentRatio) {
+        alerts.push({
+          id: 'LOW_CR',
+          severity: 'medium',
+          title: '短期償債能力（流動比率）偏低',
+          reason: `截至 ${currentData.month} 期末，流動比率為 ${currentData.ratios.currentRatio.toFixed(2)} 倍，低於設定標準（${rules.minCurrentRatio} 倍）。`,
+          fact: `期末流動資產為 $${fmt(currentData.bs.currentAssets)}，期末流動負債為 $${fmt(currentData.bs.currentLiabilities)}（含應付帳款 $${fmt(currentData.bs.ap)}、短期借款 $${fmt(currentData.bs.shortDebt)}）。`,
+          possibleCause: '短期負債占比偏高，或現金轉投入非流動資產（如機器設備）導致流動資產減少。'
+        });
+      }
+
+      return alerts;
+    }
+
+    /**
+     * 6. UI 渲染與互動控制
+     */
+    function fmt(num) {
+      return Math.round(Number(num) || 0).toLocaleString('zh-TW');
+    }
+
+    function fmtRatio(val, unit = '%') {
+      if (val === null || val === undefined || isNaN(val)) return '無法計算';
+      return `${val.toFixed(unit === '%' ? 1 : 2)}${unit}`;
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const bg = type === 'error' ? 'bg-rose-600' : (type === 'warn' ? 'bg-amber-600' : 'bg-slate-900');
+      el.className = `${bg} text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-lg flex items-center justify-between gap-3 pointer-events-auto transition-all duration-300`;
+      el.innerHTML = `<span>${message}</span><button onclick="this.parentElement.remove()" class="text-white/70 hover:text-white font-bold">✕</button>`;
+      container.appendChild(el);
+      setTimeout(() => { if (el.parentElement) el.remove(); }, 4000);
+    }
+
+    function switchTab(tabName) {
+      ['dashboard', 'transactions', 'statements', 'analysis'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.add('hidden');
+        const btn = document.getElementById(`tab-${t}`);
+        btn.classList.remove('border-emerald-500', 'text-emerald-400', 'bg-slate-800/60');
+        btn.classList.add('border-transparent', 'text-slate-400');
+      });
+
+      document.getElementById(`view-${tabName}`).classList.remove('hidden');
+      const activeBtn = document.getElementById(`tab-${tabName}`);
+      activeBtn.classList.remove('border-transparent', 'text-slate-400');
+      activeBtn.classList.add('border-emerald-500', 'text-emerald-400', 'bg-slate-800/60');
+
+      refreshAllViews();
+    }
+
+    function switchStmtSubTab(sub) {
+      ['is', 'bs', 'cf', 'eq'].forEach(s => {
+        document.getElementById(`stmt-view-${s}`).classList.add('hidden');
+        const btn = document.getElementById(`subtab-${s}`);
+        btn.classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+        btn.classList.add('text-slate-600');
+      });
+      document.getElementById(`stmt-view-${sub}`).classList.remove('hidden');
+      const active = document.getElementById(`subtab-${sub}`);
+      active.classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+      active.classList.remove('text-slate-600');
+    }
+
+    function populateMonthSelector() {
+      const select = document.getElementById('globalMonthSelect');
+      const months = getAvailableMonths();
+      if (!months.includes(appState.selectedMonth)) {
+        appState.selectedMonth = months[months.length - 1];
+      }
+      select.innerHTML = months.map(m => `<option value="${m}" ${m === appState.selectedMonth ? 'selected' : ''}>${m}</option>`).join('');
+    }
+
+    function handleMonthChange(newMonth) {
+      appState.selectedMonth = newMonth;
+      saveState();
+      // 同步交易表單預設日期為該月最後一天或15日
+      const txDateInput = document.getElementById('txDate');
+      if (!document.getElementById('txId').value) {
+        txDateInput.value = `${newMonth}-15`;
+      }
+      refreshAllViews();
+    }
+
+    function refreshAllViews() {
+      populateMonthSelector();
+      const m = appState.selectedMonth;
+      const prevM = getPreviousMonth(m);
+      const currData = calculateFinancialsForMonth(m);
+      const prevData = calculateFinancialsForMonth(prevM);
+      const alerts = evaluateAlertsAndInsights(currData, prevData);
+
+      renderDashboard(currData, prevData, alerts);
+      renderTransactionsTable();
+      renderStatements(currData);
+      renderAnalysis(currData, prevData, alerts);
+    }
+
+    /**
+     * 渲染畫面 1：首頁儀表板
+     */
+    function renderDashboard(currData, prevData, alerts) {
+      document.getElementById('dash-period-badge').textContent = `統計期間：${currData.month}`;
+      document.getElementById('kpi-revenue').textContent = `$${fmt(currData.is.revenue)}`;
+      document.getElementById('kpi-gross-profit').textContent = `$${fmt(currData.is.grossProfit)}`;
+      document.getElementById('kpi-operating-income').textContent = `$${fmt(currData.is.operatingIncome)}`;
+      document.getElementById('kpi-net-income').textContent = `$${fmt(currData.is.netIncome)}`;
+      document.getElementById('kpi-cash').textContent = `$${fmt(currData.bs.totalCash)}`;
+
+      document.getElementById('kpi-gm-badge').textContent = `毛利率 ${fmtRatio(currData.ratios.grossMargin)}`;
+      document.getElementById('kpi-opm-badge').textContent = `營益率 ${fmtRatio(currData.ratios.operatingMargin)}`;
+      document.getElementById('kpi-npm-badge').textContent = `淨利率 ${fmtRatio(currData.ratios.netMargin)}`;
+
+      // 預警橫幅
+      const banner = document.getElementById('dash-alert-banner');
+      if (alerts.length > 0) {
+        banner.classList.remove('hidden');
+        document.getElementById('dash-alert-count').textContent = alerts.length;
+        document.getElementById('dash-alert-summary').textContent = alerts.map(a => a.title).join('、');
+      } else {
+        banner.classList.add('hidden');
+      }
+
+      // 資產負債表試算平衡檢核
+      const checkBox = document.getElementById('dash-balance-check');
+      document.getElementById('dash-total-assets').textContent = `$${fmt(currData.bs.totalAssets)}`;
+      document.getElementById('dash-total-le').textContent = `$${fmt(currData.bs.totalLiabAndEquity)}`;
+      if (currData.bs.balanceDiff === 0) {
+        checkBox.className = 'p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 mb-4';
+      } else {
+        checkBox.className = 'p-3.5 rounded-xl bg-rose-50 border border-rose-200 mb-4';
+      }
+
+      document.getElementById('dash-current-ratio').textContent = fmtRatio(currData.ratios.currentRatio, ' 倍');
+      document.getElementById('dash-quick-ratio').textContent = fmtRatio(currData.ratios.quickRatio, ' 倍');
+      document.getElementById('dash-debt-ratio').textContent = fmtRatio(currData.ratios.debtRatio, '%');
+      document.getElementById('dash-roe').textContent = fmtRatio(currData.ratios.roe, '%');
+
+      // 最近 5 筆交易
+      const monthTxs = appState.transactions
+        .filter(tx => tx.date.startsWith(currData.month))
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 5);
+
+      const tbody = document.getElementById('dash-recent-tx-body');
+      if (monthTxs.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400 text-xs">本月份尚無交易紀錄，請點擊上方「新增一筆交易」開始登錄。</td></tr>`;
+      } else {
+        tbody.innerHTML = monthTxs.map(tx => {
+          const tpl = TX_TEMPLATES[tx.type];
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">${tx.date}</td>
+              <td class="py-3 px-4 text-xs font-semibold text-slate-700 whitespace-nowrap">${tpl.label}</td>
+              <td class="py-3 px-4 text-xs text-slate-600">${tx.desc}</td>
+              <td class="py-3 px-4 text-xs font-mono text-slate-600">
+                <span class="text-emerald-700 font-semibold">借：${ACCOUNTS[tpl.debit].name}</span> / 
+                <span class="text-rose-700 font-semibold">貸：${ACCOUNTS[tpl.credit].name}</span>
+              </td>
+              <td class="py-3 px-4 text-right font-bold text-slate-900 num-font whitespace-nowrap">$${fmt(tx.amount)}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      renderCharts();
+    }
+
+    /**
+     * 渲染畫面 2：交易登錄與分錄表
+     */
+    function updateJournalPreview() {
+      const type = document.getElementById('txType').value;
+      const amount = Number(document.getElementById('txAmount').value) || 0;
+      const tpl = TX_TEMPLATES[type];
+      if (!tpl) return;
+
+      const debitAcc = ACCOUNTS[tpl.debit];
+      const creditAcc = ACCOUNTS[tpl.credit];
+
+      document.getElementById('preview-cf-tag').textContent = `現金流：${tpl.cfLabel}`;
+      document.getElementById('journalRuleHint').textContent = `💡 ${tpl.hint}`;
+      document.getElementById('journalPreviewBox').innerHTML = `
+        <div class="flex justify-between text-emerald-400">
+          <span>借：${tpl.debit} ${debitAcc.name}</span>
+          <span class="num-font">$${fmt(amount)}</span>
+        </div>
+        <div class="flex justify-between text-amber-300 pl-4">
+          <span>貸：${tpl.credit} ${creditAcc.name}</span>
+          <span class="num-font">$${fmt(amount)}</span>
+        </div>
+      `;
+    }
+
+    function handleTxSubmit(e) {
+      e.preventDefault();
+      const id = document.getElementById('txId').value;
+      const date = document.getElementById('txDate').value;
+      const type = document.getElementById('txType').value;
+      const desc = document.getElementById('txDesc').value.trim();
+      const amount = Math.round(Number(document.getElementById('txAmount').value));
+
+      if (!date || !desc || amount <= 0) {
+        showToast('請完整填寫日期、說明與大於 0 的金額！', 'error');
+        return;
+      }
+
+      if (id) {
+        // 修改現有交易
+        const idx = appState.transactions.findIndex(t => t.id === id);
+        if (idx !== -1) {
+          appState.transactions[idx] = { id, date, type, desc, amount };
+          showToast('已更新交易傳票並重新計算所有財務報表！');
+        }
+      } else {
+        // 新增交易
+        const newTx = {
+          id: 'tx-' + Date.now(),
+          date,
+          type,
+          desc,
+          amount
+        };
+        appState.transactions.push(newTx);
+        appState.selectedMonth = date.slice(0, 7);
+        showToast('交易已入帳！借貸分錄、四大報表與財務分析已同步更新。');
+      }
+
+      saveState();
+      resetTxForm();
+      refreshAllViews();
+    }
+
+    function editTx(id) {
+      const tx = appState.transactions.find(t => t.id === id);
+      if (!tx) return;
+      document.getElementById('txId').value = tx.id;
+      document.getElementById('txDate').value = tx.date;
+      document.getElementById('txType').value = tx.type;
+      document.getElementById('txDesc').value = tx.desc;
+      document.getElementById('txAmount').value = tx.amount;
+
+      document.getElementById('tx-form-title').textContent = '修改交易傳票';
+      document.getElementById('tx-edit-badge').classList.remove('hidden');
+      document.getElementById('txSubmitBtn').textContent = '儲存修改並更新報表';
+      document.getElementById('txCancelEditBtn').classList.remove('hidden');
+      updateJournalPreview();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function deleteTx(id) {
+      appState.transactions = appState.transactions.filter(t => t.id !== id);
+      saveState();
+      if (document.getElementById('txId').value === id) resetTxForm();
+      showToast('已刪除該筆交易分錄，財務報表已即時重算。', 'warn');
+      refreshAllViews();
+    }
+
+    function resetTxForm() {
+      document.getElementById('txId').value = '';
+      document.getElementById('txDate').value = `${appState.selectedMonth}-15`;
+      document.getElementById('txDesc').value = '';
+      document.getElementById('txAmount').value = '';
+      document.getElementById('tx-form-title').textContent = '新增交易傳票';
+      document.getElementById('tx-edit-badge').classList.add('hidden');
+      document.getElementById('txSubmitBtn').textContent = '確認入帳並產生分錄';
+      document.getElementById('txCancelEditBtn').classList.add('hidden');
+      updateJournalPreview();
+    }
+
+    function renderTransactionsTable() {
+      const showAll = document.getElementById('showAllMonthsTx').checked;
+      document.getElementById('tx-list-month-label').textContent = showAll ? '全部月份' : appState.selectedMonth;
+
+      const list = appState.transactions
+        .filter(tx => showAll || tx.date.startsWith(appState.selectedMonth))
+        .sort((a, b) => b.date.localeCompare(a.date));
+
+      const tbody = document.getElementById('txTableBody');
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-slate-400 text-xs">此期間尚無任何交易分錄紀錄。</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map(tx => {
+        const tpl = TX_TEMPLATES[tx.type];
+        return `
+          <tr class="hover:bg-slate-50 transition">
+            <td class="py-3.5 px-4">
+              <div class="text-xs font-bold text-slate-800">${tx.date} <span class="ml-1 px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded text-[11px]">${tpl.label}</span></div>
+              <div class="text-xs text-slate-500 mt-0.5">${tx.desc}</div>
+            </td>
+            <td class="py-3.5 px-4 text-xs font-mono">
+              <div class="text-emerald-700">借：${tpl.debit} ${ACCOUNTS[tpl.debit].name}</div>
+              <div class="text-amber-700 pl-3">貸：${tpl.credit} ${ACCOUNTS[tpl.credit].name}</div>
+            </td>
+            <td class="py-3.5 px-4 text-right font-bold text-slate-900 num-font whitespace-nowrap">
+              $${fmt(tx.amount)}
+            </td>
+            <td class="py-3.5 px-4 text-center whitespace-nowrap">
+              <button onclick="editTx('${tx.id}')" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-lg mr-1">修改</button>
+              <button onclick="deleteTx('${tx.id}')" class="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-medium rounded-lg">刪除</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    /**
+     * 渲染畫面 3：四大財務報表
+     */
+    function renderStatements(data) {
+      document.getElementById('stmt-period-label').textContent = data.month;
+
+      // 1. 損益表
+      document.getElementById('is-subtitle').textContent = `分析期間：${data.month} 單月發生額（單位：新台幣元）`;
+      document.getElementById('is-content').innerHTML = `
+        <div class="flex justify-between py-2 border-b border-slate-100 font-bold text-slate-800">
+          <span>營業收入（4111 銷貨收入）</span>
+          <span>$${fmt(data.is.revenue)}</span>
+        </div>
+        <div class="flex justify-between py-2 border-b border-slate-100 text-rose-700">
+          <span>減：營業成本（5111 銷貨成本）</span>
+          <span>($${fmt(data.is.cogs)})</span>
+        </div>
+        <div class="flex justify-between py-2.5 px-3 bg-emerald-50 rounded-lg font-bold text-emerald-900">
+          <span>營業毛利（Gross Profit）</span>
+          <span>$${fmt(data.is.grossProfit)}</span>
+        </div>
+        <div class="pt-3 pb-1 font-bold text-slate-700">減：營業費用</div>
+        <div class="flex justify-between py-1.5 pl-4 text-slate-600">
+          <span>6111 薪資支出</span>
+          <span>$${fmt(data.is.expSalary)}</span>
+        </div>
+        <div class="flex justify-between py-1.5 pl-4 text-slate-600">
+          <span>6112 租金支出</span>
+          <span>$${fmt(data.is.expRent)}</span>
+        </div>
+        <div class="flex justify-between py-1.5 pl-4 text-slate-600">
+          <span>6113 水電瓦斯費</span>
+          <span>$${fmt(data.is.expUtility)}</span>
+        </div>
+        <div class="flex justify-between py-1.5 pl-4 text-slate-600 border-b border-slate-100">
+          <span>6114 廣告行銷費</span>
+          <span>$${fmt(data.is.expMarketing)}</span>
+        </div>
+        <div class="flex justify-between py-2 font-semibold text-slate-700">
+          <span>營業費用合計</span>
+          <span>($${fmt(data.is.totalOpex)})</span>
+        </div>
+        <div class="flex justify-between py-2.5 px-3 bg-slate-100 rounded-lg font-bold text-slate-900">
+          <span>營業利益（Operating Income）</span>
+          <span>$${fmt(data.is.operatingIncome)}</span>
+        </div>
+        <div class="flex justify-between py-3 px-4 bg-slate-900 text-white rounded-xl font-bold text-base mt-4">
+          <span>本期淨利（Net Income）</span>
+          <span class="${data.is.netIncome >= 0 ? 'text-emerald-400' : 'text-rose-400'}">$${fmt(data.is.netIncome)}</span>
+        </div>
+      `;
+
+      // 2. 資產負債表
+      document.getElementById('bs-subtitle').textContent = `報表基準日：截至 ${data.month} 期末止（單位：新台幣元）`;
+      const eqBanner = document.getElementById('bs-equation-banner');
+      if (data.bs.balanceDiff === 0) {
+        eqBanner.className = 'mb-6 p-4 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2';
+        eqBanner.innerHTML = `
+          <div class="font-bold text-sm">✅ 會計恆等式檢核通過：資產總額 ＝ 負債總額 ＋ 業主權益</div>
+          <div class="text-xs font-mono font-bold">$${fmt(data.bs.totalAssets)} ＝ $${fmt(data.bs.totalLiabilities)} ＋ $${fmt(data.bs.totalEquity)}</div>
+        `;
+      } else {
+        eqBanner.className = 'mb-6 p-4 rounded-xl border border-rose-300 bg-rose-50 text-rose-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2';
+        eqBanner.innerHTML = `<div class="font-bold text-sm">⚠️ 警告：資產負債表不平衡，差額 $${fmt(data.bs.balanceDiff)}</div>`;
+      }
+
+      document.getElementById('bs-content').innerHTML = `
+        <!-- 資產欄 -->
+        <div class="space-y-2 border border-slate-200 rounded-xl p-4">
+          <div class="font-bold text-base text-emerald-800 border-b border-slate-200 pb-2">資產（Assets）</div>
+          <div class="font-semibold text-slate-700 pt-1">流動資產</div>
+          <div class="flex justify-between pl-3 text-slate-600"><span>1111 庫存現金</span><span>$${fmt(data.bs.cash)}</span></div>
+          <div class="flex justify-between pl-3 text-slate-600"><span>1112 銀行存款</span><span>$${fmt(data.bs.bank)}</span></div>
+          <div class="flex justify-between pl-3 text-slate-600"><span>1131 應收帳款</span><span>$${fmt(data.bs.ar)}</span></div>
+          <div class="flex justify-between pl-3 text-slate-600 border-b border-slate-100 pb-1"><span>1141 存貨</span><span>$${fmt(data.bs.inv)}</span></div>
+          <div class="flex justify-between font-bold text-slate-800"><span>流動資產合計</span><span>$${fmt(data.bs.currentAssets)}</span></div>
+
+          <div class="font-semibold text-slate-700 pt-3">非流動資產</div>
+          <div class="flex justify-between pl-3 text-slate-600 border-b border-slate-100 pb-1"><span>1411 機器設備</span><span>$${fmt(data.bs.equip)}</span></div>
+          <div class="flex justify-between font-bold text-slate-800"><span>非流動資產合計</span><span>$${fmt(data.bs.nonCurrentAssets)}</span></div>
+
+          <div class="flex justify-between py-2.5 px-3 bg-emerald-900 text-white rounded-lg font-bold mt-4">
+            <span>資產總計</span>
+            <span>$${fmt(data.bs.totalAssets)}</span>
+          </div>
+        </div>
+
+        <!-- 負債與權益欄 -->
+        <div class="space-y-2 border border-slate-200 rounded-xl p-4 flex flex-col justify-between">
+          <div class="space-y-2">
+            <div class="font-bold text-base text-slate-800 border-b border-slate-200 pb-2">負債及業主權益（Liabilities & Equity）</div>
+            <div class="font-semibold text-slate-700 pt-1">流動負債</div>
+            <div class="flex justify-between pl-3 text-slate-600"><span>2141 應付帳款</span><span>$${fmt(data.bs.ap)}</span></div>
+            <div class="flex justify-between pl-3 text-slate-600 border-b border-slate-100 pb-1"><span>2111 短期借款</span><span>$${fmt(data.bs.shortDebt)}</span></div>
+            <div class="flex justify-between font-bold text-slate-800"><span>流動負債合計</span><span>$${fmt(data.bs.currentLiabilities)}</span></div>
+
+            <div class="font-semibold text-slate-700 pt-2">非流動負債</div>
+            <div class="flex justify-between pl-3 text-slate-600 border-b border-slate-100 pb-1"><span>2211 長期借款</span><span>$${fmt(data.bs.longDebt)}</span></div>
+            <div class="flex justify-between font-bold text-slate-800"><span>負債總計</span><span>$${fmt(data.bs.totalLiabilities)}</span></div>
+
+            <div class="font-semibold text-slate-700 pt-2">業主權益</div>
+            <div class="flex justify-between pl-3 text-slate-600"><span>3111 業主資本</span><span>$${fmt(data.bs.capital)}</span></div>
+            <div class="flex justify-between pl-3 text-slate-600"><span>前期累積盈餘</span><span>$${fmt(data.bs.priorRetainedEarnings)}</span></div>
+            <div class="flex justify-between pl-3 text-slate-600 border-b border-slate-100 pb-1"><span>本期損益</span><span>$${fmt(data.bs.currentNetIncome)}</span></div>
+            <div class="flex justify-between font-bold text-slate-800"><span>業主權益總計</span><span>$${fmt(data.bs.totalEquity)}</span></div>
+          </div>
+
+          <div class="flex justify-between py-2.5 px-3 bg-slate-900 text-white rounded-lg font-bold mt-4">
+            <span>負債及權益總計</span>
+            <span>$${fmt(data.bs.totalLiabAndEquity)}</span>
+          </div>
+        </div>
+      `;
+
+      // 3. 現金流量表
+      document.getElementById('cf-subtitle').textContent = `分析期間：${data.month} 單月現金收付（單位：新台幣元）`;
+      document.getElementById('cf-content').innerHTML = `
+        <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+          <div class="font-bold text-slate-800">一、營業活動之現金流量</div>
+          <div class="flex justify-between pl-4 text-emerald-700"><span>營業現金流入（現銷、收回應收帳款）</span><span>$${fmt(data.cf.operatingIn)}</span></div>
+          <div class="flex justify-between pl-4 text-rose-700"><span>營業現金流出（進貨付現、償付應付、營業費用）</span><span>($${fmt(data.cf.operatingOut)})</span></div>
+          <div class="flex justify-between pt-1.5 border-t border-slate-200 font-bold text-slate-900">
+            <span>營業活動之淨現金流入（出）</span>
+            <span>$${fmt(data.cf.netOperatingCF)}</span>
+          </div>
+        </div>
+
+        <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+          <div class="font-bold text-slate-800">二、投資活動之現金流量</div>
+          <div class="flex justify-between pl-4 text-rose-700"><span>購置機器設備支出</span><span>($${fmt(data.cf.investingOut)})</span></div>
+          <div class="flex justify-between pt-1.5 border-t border-slate-200 font-bold text-slate-900">
+            <span>投資活動之淨現金流入（出）</span>
+            <span>$${fmt(data.cf.netInvestingCF)}</span>
+          </div>
+        </div>
+
+        <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+          <div class="font-bold text-slate-800">三、籌資活動之現金流量</div>
+          <div class="flex justify-between pl-4 text-emerald-700"><span>業主增資與舉借借款流入</span><span>$${fmt(data.cf.financingIn)}</span></div>
+          <div class="flex justify-between pl-4 text-rose-700"><span>償還銀行借款本金流出</span><span>($${fmt(data.cf.financingOut)})</span></div>
+          <div class="flex justify-between pt-1.5 border-t border-slate-200 font-bold text-slate-900">
+            <span>籌資活動之淨現金流入（出）</span>
+            <span>$${fmt(data.cf.netFinancingCF)}</span>
+          </div>
+        </div>
+
+        <div class="p-4 bg-slate-900 text-white rounded-xl space-y-2">
+          <div class="flex justify-between text-xs text-slate-300">
+            <span>本期現金及約當現金淨增加（減少）數</span>
+            <span class="font-bold">$${fmt(data.cf.netCashChange)}</span>
+          </div>
+          <div class="flex justify-between text-xs text-slate-300">
+            <span>加：期初現金及約當現金餘額</span>
+            <span>$${fmt(data.cf.beginningCash)}</span>
+          </div>
+          <div class="flex justify-between text-base font-bold text-emerald-400 pt-2 border-t border-slate-700">
+            <span>期末現金及約當現金餘額（與資產負債表一致）</span>
+            <span>$${fmt(data.cf.endingCash)}</span>
+          </div>
+        </div>
+      `;
+
+      // 4. 權益變動表
+      document.getElementById('eq-subtitle').textContent = `分析期間：${data.month} 業主權益變動（單位：新台幣元）`;
+      document.getElementById('eq-content').innerHTML = `
+        <table class="w-full text-left border-collapse border border-slate-200">
+          <thead>
+            <tr class="bg-slate-100 text-slate-700 text-xs">
+              <th class="p-3 border border-slate-200">項目</th>
+              <th class="p-3 border border-slate-200 text-right">3111 業主資本</th>
+              <th class="p-3 border border-slate-200 text-right">累積盈餘</th>
+              <th class="p-3 border border-slate-200 text-right">業主權益總額</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="p-3 border border-slate-200 font-medium">期初餘額（${data.month}-01）</td>
+              <td class="p-3 border border-slate-200 text-right">$${fmt(data.eq.beginningCapital)}</td>
+              <td class="p-3 border border-slate-200 text-right">$${fmt(data.eq.beginningRE)}</td>
+              <td class="p-3 border border-slate-200 text-right font-bold">$${fmt(data.eq.beginningTotalEquity)}</td>
+            </tr>
+            <tr>
+              <td class="p-3 border border-slate-200 text-emerald-700">本期業主投入資本</td>
+              <td class="p-3 border border-slate-200 text-right text-emerald-700">$${fmt(data.eq.ownerInvest)}</td>
+              <td class="p-3 border border-slate-200 text-right">$0</td>
+              <td class="p-3 border border-slate-200 text-right text-emerald-700">$${fmt(data.eq.ownerInvest)}</td>
+            </tr>
+            <tr>
+              <td class="p-3 border border-slate-200 text-blue-700">本期淨利（損）</td>
+              <td class="p-3 border border-slate-200 text-right">$0</td>
+              <td class="p-3 border border-slate-200 text-right text-blue-700">$${fmt(data.eq.netIncome)}</td>
+              <td class="p-3 border border-slate-200 text-right text-blue-700">$${fmt(data.eq.netIncome)}</td>
+            </tr>
+            <tr class="bg-slate-900 text-white font-bold">
+              <td class="p-3 border border-slate-700">期末餘額（${data.month} 期末）</td>
+              <td class="p-3 border border-slate-700 text-right">$${fmt(data.eq.endingCapital)}</td>
+              <td class="p-3 border border-slate-700 text-right">$${fmt(data.eq.endingRE)}</td>
+              <td class="p-3 border border-slate-700 text-right text-emerald-400">$${fmt(data.eq.endingTotalEquity)}</td>
+            </tr>
+          </tbody>
+        </table>
+      `;
+    }
+
+    /**
+     * 渲染畫面 4：財務比率、預警與事實查核 AI 解讀
+     */
+    function renderAnalysis(currData, prevData, alerts) {
+      document.getElementById('ratio-period-tag').textContent = `分析基準月：${currData.month}`;
+
+      // 同步設定欄數值
+      document.getElementById('rule-gm-drop').value = appState.alertRules.gmDropThreshold;
+      document.getElementById('rule-opex-jump').value = appState.alertRules.opexJumpThreshold;
+      document.getElementById('rule-min-cash').value = appState.alertRules.minCashThreshold;
+      document.getElementById('rule-min-cr').value = appState.alertRules.minCurrentRatio;
+
+      const ratioCards = [
+        { name: '毛利率', val: fmtRatio(currData.ratios.grossMargin, '%'), period: `${currData.month} 單月`, formula: '營業毛利 ÷ 營業收入', detail: `毛利 $${fmt(currData.is.grossProfit)} ÷ 營收 $${fmt(currData.is.revenue)}`, cat: '獲利能力' },
+        { name: '營業利益率', val: fmtRatio(currData.ratios.operatingMargin, '%'), period: `${currData.month} 單月`, formula: '營業利益 ÷ 營業收入', detail: `營益 $${fmt(currData.is.operatingIncome)} ÷ 營收 $${fmt(currData.is.revenue)}`, cat: '獲利能力' },
+        { name: '淨利率', val: fmtRatio(currData.ratios.netMargin, '%'), period: `${currData.month} 單月`, formula: '本期淨利 ÷ 營業收入', detail: `淨利 $${fmt(currData.is.netIncome)} ÷ 營收 $${fmt(currData.is.revenue)}`, cat: '獲利能力' },
+        { name: '流動比率', val: fmtRatio(currData.ratios.currentRatio, ' 倍'), period: `${currData.month} 期末`, formula: '流動資產 ÷ 流動負債', detail: `流資 $${fmt(currData.bs.currentAssets)} ÷ 流負 $${fmt(currData.bs.currentLiabilities)}`, cat: '償債能力' },
+        { name: '速動比率', val: fmtRatio(currData.ratios.quickRatio, ' 倍'), period: `${currData.month} 期末`, formula: '(流動資產－存貨) ÷ 流動負債', detail: `速動 $${fmt(currData.bs.currentAssets - currData.bs.inv)} ÷ 流負 $${fmt(currData.bs.currentLiabilities)}`, cat: '償債能力' },
+        { name: '負債比率', val: fmtRatio(currData.ratios.debtRatio, '%'), period: `${currData.month} 期末`, formula: '負債總計 ÷ 資產總計', detail: `負債 $${fmt(currData.bs.totalLiabilities)} ÷ 資產 $${fmt(currData.bs.totalAssets)}`, cat: '財務結構' },
+        {
+          name: '資產報酬率 ROA',
+          val: fmtRatio(currData.ratios.roa, '%'),
+          period: `${currData.month}（單月報酬率，未年化）`,
+          formula: '當月淨利 ÷ [(月初總資產＋月末總資產) ÷ 2]',
+          detail: `月初 $${fmt(currData.ratios.beginningTotalAssets)} / 月末 $${fmt(currData.ratios.endingTotalAssets)} / 平均 $${fmt(currData.ratios.avgTotalAssets)}`,
+          cat: '經營績效'
+        },
+        {
+          name: '權益報酬率 ROE',
+          val: fmtRatio(currData.ratios.roe, '%'),
+          period: `${currData.month}（單月報酬率，未年化）`,
+          formula: '當月淨利 ÷ [(月初總權益＋月末總權益) ÷ 2]',
+          detail: `月初 $${fmt(currData.ratios.beginningTotalEquity)} / 月末 $${fmt(currData.ratios.endingTotalEquity)} / 平均 $${fmt(currData.ratios.avgTotalEquity)}`,
+          cat: '經營績效'
+        }
+      ];
+
+      document.getElementById('ratiosGrid').innerHTML = ratioCards.map(r => `
+        <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between text-[11px] text-slate-500 mb-1 gap-1">
+              <span class="font-semibold text-emerald-700 whitespace-nowrap">${r.cat}</span>
+              <span class="text-right">${r.period}</span>
+            </div>
+            <div class="text-sm font-bold text-slate-800">${r.name}</div>
+            <div class="text-xl font-bold ${r.val === '無法計算' ? 'text-slate-400 text-base' : 'text-slate-900'} mt-1.5 num-font">${r.val}</div>
+          </div>
+          <div class="text-[11px] text-slate-500 mt-2 pt-1.5 border-t border-slate-200/70 space-y-0.5">
+            <div>公式：${r.formula}</div>
+            <div class="text-slate-400 num-font">核對：${r.detail}</div>
+          </div>
+        </div>
+      `).join('');
+
+      // 預警列表渲染
+      const alertBox = document.getElementById('triggeredAlertsList');
+      if (alerts.length === 0) {
+        alertBox.innerHTML = `
+          <div class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800">
+            ✅ 目前各項指標均符合設定之安全標準，無異常預警觸發。
+          </div>
+        `;
+      } else {
+        alertBox.innerHTML = alerts.map(a => `
+          <div class="p-3.5 bg-rose-50 border border-rose-200 rounded-xl space-y-1">
+            <div class="text-xs font-bold text-rose-800 flex items-center gap-1.5">
+              <span>🚨</span> <span>${a.title}</span>
+            </div>
+            <p class="text-xs text-rose-700 leading-relaxed">${a.reason}</p>
+          </div>
+        `).join('');
+      }
+
+      // 智慧規則解讀（明確區分「已計算的事實」與「可能原因」）
+      const factsList = [
+        `<strong>損益計算事實：</strong>${currData.month} 單月營業收入為 $${fmt(currData.is.revenue)}，銷貨成本 $${fmt(currData.is.cogs)}，營業毛利 $${fmt(currData.is.grossProfit)}（毛利率 ${fmtRatio(currData.ratios.grossMargin)}），營業費用 $${fmt(currData.is.totalOpex)}，本期淨利為 $${fmt(currData.is.netIncome)}。`,
+        `<strong>資產與報酬事實：</strong>${currData.month} 月初總資產 $${fmt(currData.ratios.beginningTotalAssets)}、月末總資產 $${fmt(currData.ratios.endingTotalAssets)}（平均 $${fmt(currData.ratios.avgTotalAssets)}），單月 ROA 為 ${fmtRatio(currData.ratios.roa)}；月初總權益 $${fmt(currData.ratios.beginningTotalEquity)}、月末總權益 $${fmt(currData.ratios.endingTotalEquity)}（平均 $${fmt(currData.ratios.avgTotalEquity)}），單月 ROE 為 ${fmtRatio(currData.ratios.roe)}（均未年化）。`,
+        `<strong>現金與償債事實：</strong>截至 ${currData.month} 期末，現金及銀行存款合計 $${fmt(currData.bs.totalCash)}（本月淨現金流 ${currData.cf.netCashChange >= 0 ? '+' : ''}$${fmt(currData.cf.netCashChange)}），流動比率為 ${fmtRatio(currData.ratios.currentRatio, ' 倍')}，負債比率為 ${fmtRatio(currData.ratios.debtRatio)}。`
+      ];
+      alerts.forEach(a => factsList.push(`<strong>預警指標實測數據（${a.title}）：</strong>${a.fact}`));
+
+      const causesList = alerts.length > 0
+        ? alerts.map(a => `<strong>針對「${a.title}」之推測方向：</strong>${a.possibleCause}（註：此為管理推論，需進一步核對進貨發票與門市營運紀錄確認）`)
+        : ['目前各項指標未超出警戒門檻，營運數據無異常波動。建議持續追蹤原料採購單價與現金水位變化。'];
+
+      document.getElementById('ruleBasedAnalysisOutput').innerHTML = `
+        <div class="p-4 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2">
+          <div class="text-xs font-bold text-blue-900 flex items-center gap-1.5">
+            <span>📌 一、已計算的事實（100% 由帳冊分錄加總得出，非推測）</span>
+          </div>
+          <ul class="list-disc pl-5 space-y-1.5 text-xs text-slate-700 leading-relaxed">
+            ${factsList.map(f => `<li>${f}</li>`).join('')}
+          </ul>
+        </div>
+
+        <div class="p-4 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2">
+          <div class="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+            <span>💡 二、可能原因與管理建議（依據異常規則推論，非已證實事實）</span>
+          </div>
+          <ul class="list-disc pl-5 space-y-1.5 text-xs text-slate-700 leading-relaxed">
+            ${causesList.map(c => `<li>${c}</li>`).join('')}
+          </ul>
+        </div>
+      `;
+    }
+
+    function saveAlertRules() {
+      appState.alertRules = {
+        gmDropThreshold: Number(document.getElementById('rule-gm-drop').value) || 0,
+        opexJumpThreshold: Number(document.getElementById('rule-opex-jump').value) || 0,
+        minCashThreshold: Number(document.getElementById('rule-min-cash').value) || 0,
+        minCurrentRatio: Number(document.getElementById('rule-min-cr').value) || 0
+      };
+      saveState();
+      refreshAllViews();
+      showToast('已更新異常預警條件並重新偵測！');
+    }
+
+    function resetAlertRules() {
+      appState.alertRules = { ...DEFAULT_ALERT_RULES };
+      saveState();
+      refreshAllViews();
+      showToast('已恢復預設預警門檻。');
+    }
+
+    /**
+     * 7. 繪製 Chart.js 互動圖表
+     */
+    function renderCharts() {
+      const months = getAvailableMonths();
+      const allData = months.map(m => calculateFinancialsForMonth(m));
+
+      const labels = months;
+      const revSeries = allData.map(d => d.is.revenue);
+      const gpSeries = allData.map(d => d.is.grossProfit);
+      const niSeries = allData.map(d => d.is.netIncome);
+
+      const cfOpSeries = allData.map(d => d.cf.netOperatingCF);
+      const cfInvSeries = allData.map(d => d.cf.netInvestingCF);
+      const cfFinSeries = allData.map(d => d.cf.netFinancingCF);
+
+      // 共用獲利趨勢設定
+      const profitConfig = {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: '營業收入', data: revSeries, backgroundColor: '#3b82f6', borderRadius: 6 },
+            { label: '營業毛利', data: gpSeries, backgroundColor: '#10b981', borderRadius: 6 },
+            { label: '本期淨利', data: niSeries, type: 'line', borderColor: '#f59e0b', backgroundColor: '#f59e0b', borderWidth: 3, tension: 0.3 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+          scales: { y: { beginAtZero: true } }
+        }
+      };
+
+      if (charts.dashProfit) charts.dashProfit.destroy();
+      charts.dashProfit = new Chart(document.getElementById('dashProfitChart'), profitConfig);
+
+      if (charts.analysisProfit) charts.analysisProfit.destroy();
+      charts.analysisProfit = new Chart(document.getElementById('analysisProfitChart'), JSON.parse(JSON.stringify(profitConfig)));
+
+      // 三大現金流量圖
+      if (charts.analysisCashFlow) charts.analysisCashFlow.destroy();
+      charts.analysisCashFlow = new Chart(document.getElementById('analysisCashFlowChart'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: '營業活動現金流', data: cfOpSeries, backgroundColor: '#10b981', borderRadius: 4 },
+            { label: '投資活動現金流', data: cfInvSeries, backgroundColor: '#f43f5e', borderRadius: 4 },
+            { label: '籌資活動現金流', data: cfFinSeries, backgroundColor: '#6366f1', borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }
+        }
+      });
+    }
+
+    /**
+     * 8. 期初開帳設定 Modal 與重設示範資料 Modal 控制
+     */
+    function openOpeningModal() {
+      document.getElementById('open-cash').value = appState.opening.cash;
+      document.getElementById('open-bank').value = appState.opening.bank;
+      document.getElementById('open-ar').value = appState.opening.ar;
+      document.getElementById('open-inv').value = appState.opening.inv;
+      document.getElementById('open-equip').value = appState.opening.equip;
+      document.getElementById('open-ap').value = appState.opening.ap;
+      document.getElementById('open-shortDebt').value = appState.opening.shortDebt;
+      document.getElementById('open-longDebt').value = appState.opening.longDebt;
+      recalcOpeningEquity();
+      document.getElementById('openingModal').classList.remove('hidden');
+    }
+
+    function closeOpeningModal() {
+      document.getElementById('openingModal').classList.add('hidden');
+    }
+
+    function recalcOpeningEquity() {
+      const assets =
+        (Number(document.getElementById('open-cash').value) || 0) +
+        (Number(document.getElementById('open-bank').value) || 0) +
+        (Number(document.getElementById('open-ar').value) || 0) +
+        (Number(document.getElementById('open-inv').value) || 0) +
+        (Number(document.getElementById('open-equip').value) || 0);
+
+      const liab =
+        (Number(document.getElementById('open-ap').value) || 0) +
+        (Number(document.getElementById('open-shortDebt').value) || 0) +
+        (Number(document.getElementById('open-longDebt').value) || 0);
+
+      const eq = assets - liab;
+      document.getElementById('open-sum-assets').textContent = `$${fmt(assets)}`;
+      document.getElementById('open-sum-liab').textContent = `$${fmt(liab)}`;
+      document.getElementById('open-calc-equity').textContent = `$${fmt(eq)}`;
+
+      const warn = document.getElementById('open-equity-warning');
+      if (eq < 0) warn.classList.remove('hidden');
+      else warn.classList.add('hidden');
+    }
+
+    function saveOpeningBalances(e) {
+      e.preventDefault();
+      appState.opening = {
+        cash: Math.max(0, Number(document.getElementById('open-cash').value) || 0),
+        bank: Math.max(0, Number(document.getElementById('open-bank').value) || 0),
+        ar: Math.max(0, Number(document.getElementById('open-ar').value) || 0),
+        inv: Math.max(0, Number(document.getElementById('open-inv').value) || 0),
+        equip: Math.max(0, Number(document.getElementById('open-equip').value) || 0),
+        ap: Math.max(0, Number(document.getElementById('open-ap').value) || 0),
+        shortDebt: Math.max(0, Number(document.getElementById('open-shortDebt').value) || 0),
+        longDebt: Math.max(0, Number(document.getElementById('open-longDebt').value) || 0)
+      };
+      saveState();
+      closeOpeningModal();
+      refreshAllViews();
+      showToast('期初開帳餘額已更新，期初業主資本已自動平衡！');
+    }
+
+    function openResetModal() {
+      document.getElementById('resetModal').classList.remove('hidden');
+    }
+
+    function closeResetModal() {
+      document.getElementById('resetModal').classList.add('hidden');
+    }
+
+    function confirmResetDemoData() {
+      appState.opening = { ...DEFAULT_OPENING };
+      appState.transactions = JSON.parse(JSON.stringify(DEFAULT_TRANSACTIONS));
+      appState.alertRules = { ...DEFAULT_ALERT_RULES };
+      appState.selectedMonth = '2026-03';
+      saveState();
+      closeResetModal();
+      resetTxForm();
+      refreshAllViews();
+      showToast('已還原為「茶韻手作飲品店」完整示範資料！');
+    }
+
+    /**
+     * 9. 可選用：連接 Google Gemini API 進行財務顧問解讀（嚴格限制僅依計算數字回答）
+     */
+    async function callGeminiAnalysis() {
+      const apiKey = document.getElementById('geminiApiKeyInput').value.trim();
+      const respBox = document.getElementById('geminiResponseBox');
+      const btn = document.getElementById('geminiBtn');
+
+      if (!apiKey) {
+        showToast('請先輸入您的 Gemini API Key，或直接使用上方的內建規則診斷報告。', 'warn');
+        return;
+      }
+
+      const m = appState.selectedMonth;
+      const currData = calculateFinancialsForMonth(m);
+      const prevData = calculateFinancialsForMonth(getPreviousMonth(m));
+      const alerts = evaluateAlertsAndInsights(currData, prevData);
+
+      const prompt = `你是一位台灣專業會計師與餐飲財務顧問。請根據以下手搖飲店「${m}」的實際財務系統計算數據進行簡潔專業的繁體中文解讀。
+【嚴格規定】
+1. 只能依據以下提供的已計算數字分析，絕對不能捏造或假設未提供的數字。
+2. 回答必須明確分為兩段：「【一、已計算的事實】」與「【二、可能原因與改善建議】」，切勿把推測寫成已證實的事實。
+
+【系統已計算數據 (${m})】
+- 營業收入：$${currData.is.revenue}
+- 銷貨成本：$${currData.is.cogs}
+- 營業毛利：$${currData.is.grossProfit}（毛利率：${fmtRatio(currData.ratios.grossMargin)}，上月毛利率：${fmtRatio(prevData.ratios.grossMargin)}）
+- 營業費用：$${currData.is.totalOpex}（薪資 $${currData.is.expSalary}、租金 $${currData.is.expRent}、水電 $${currData.is.expUtility}、行銷 $${currData.is.expMarketing}）
+- 本期淨利：$${currData.is.netIncome}
+- 資產與權益平均數（未年化單月報酬）：月初總資產 $${currData.ratios.beginningTotalAssets}、月末總資產 $${currData.ratios.endingTotalAssets}、平均總資產 $${currData.ratios.avgTotalAssets}、單月 ROA ${fmtRatio(currData.ratios.roa)}；月初總權益 $${currData.ratios.beginningTotalEquity}、月末總權益 $${currData.ratios.endingTotalEquity}、平均總權益 $${currData.ratios.avgTotalEquity}、單月 ROE ${fmtRatio(currData.ratios.roe)}
+- 期末現金及銀行存款：$${currData.bs.totalCash}
+- 流動比率：${fmtRatio(currData.ratios.currentRatio, '倍')}，負債比率：${fmtRatio(currData.ratios.debtRatio)}
+- 觸發的異常預警：${alerts.length > 0 ? alerts.map(a => a.title + '(' + a.reason + ')').join('；') : '無'}`;
+
+      btn.disabled = true;
+      btn.textContent = 'AI 分析中...';
+      respBox.classList.remove('hidden');
+      respBox.textContent = '正在傳送已核對之報表數據至 Gemini 模型進行解讀...';
+
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }]
+          })
+        });
+        const json = await res.json();
+        if (json.error) {
+          throw new Error(json.error.message || 'API 呼叫失敗');
+        }
+        const replyText = json.candidates?.[0]?.content?.parts?.[0]?.text || '未取得有效回覆。';
+        respBox.textContent = replyText;
+      } catch (err) {
+        respBox.textContent = `呼叫 Gemini API 發生錯誤：${err.message}。請確認 API Key 是否正確，或直接參考上方「規則式財務分析」。`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '執行 Gemini AI 分析';
+      }
+    }
+
+    // 頁面載入完成初始化
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      document.getElementById('txDate').value = `${appState.selectedMonth}-15`;
+      updateJournalPreview();
+      refreshAllViews();
+    });
+  </script>
+
+  <!-- ===================================================================== -->
+  <!-- PWA：Service Worker 註冊、安裝提示、離線狀態、更新提示、持久儲存      -->
+  <!-- ===================================================================== -->
+  <div id="pwa-toasts" aria-live="polite">
+    <div id="pwa-offline-badge">📡 離線中：帳冊仍可使用（AI 解讀需要網路）</div>
+    <div id="pwa-update-banner" class="pwa-card" role="status">
+      <span style="font-size:1.4rem">✨</span>
+      <div class="grow"><b>有新版本可用</b><br /><span class="sub">更新後會重新載入，您的帳冊資料已自動保存。</span></div>
+      <button type="button" class="pwa-btn" id="pwa-update-yes">更新</button>
+      <button type="button" class="pwa-btn ghost" id="pwa-update-no">略過</button>
+    </div>
+    <div id="pwa-install-banner" class="pwa-card" role="dialog" aria-label="安裝應用程式">
+      <span style="font-size:1.6rem">🧋</span>
+      <div class="grow"><b>安裝《茶韻財務》</b><br /><span class="sub">加到主畫面，全螢幕使用並可離線操作。</span></div>
+      <button type="button" class="pwa-btn" id="pwa-install-yes">安裝</button>
+      <button type="button" class="pwa-btn ghost" id="pwa-install-no">稍後</button>
+    </div>
+    <div id="pwa-ios-hint" class="pwa-card" role="dialog" aria-label="iOS 安裝說明">
+      <span style="font-size:1.6rem">📲</span>
+      <div class="grow"><b>安裝到 iPhone / iPad</b><br /><span class="sub">點 Safari 的「分享」圖示，再選「加入主畫面」。</span></div>
+      <button type="button" class="pwa-btn ghost" id="pwa-ios-close">知道了</button>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var $ = function (id) { return document.getElementById(id); };
+    var deferredPrompt = null;
+    var DISMISS_KEY = 'CHAYUN_PWA_INSTALL_DISMISSED';
+
+    function safeGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function safeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+    function isStandalone() {
+      return window.matchMedia('(display-mode: standalone)').matches ||
+             window.matchMedia('(display-mode: fullscreen)').matches ||
+             window.matchMedia('(display-mode: minimal-ui)').matches ||
+             window.navigator.standalone === true;
+    }
+    var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+    /* ---------- 離線 / 上線狀態 ---------- */
+    function refreshNet() { $('pwa-offline-badge').classList.toggle('show', !navigator.onLine); }
+    window.addEventListener('online', refreshNet);
+    window.addEventListener('offline', refreshNet);
+    refreshNet();
+
+    /* ---------- 要求「持久儲存」：帳冊資料存在 localStorage，避免瀏覽器空間不足時被清除 ---------- */
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persisted().then(function (p) { if (!p) return navigator.storage.persist(); }).catch(function () {});
+    }
+
+    /* ---------- 頂部列的「安裝」按鈕（以 JS 插入，不動原本的標頭結構） ---------- */
+    var installBtn = null;
+    function ensureInstallBtn() {
+      if (installBtn) return installBtn;
+      var anchor = document.querySelector('button[onclick="openOpeningModal()"]');
+      if (!anchor || !anchor.parentElement) return null;
+      installBtn = document.createElement('button');
+      installBtn.type = 'button';
+      installBtn.id = 'btn-pwa-install';
+      installBtn.textContent = '📲 安裝 App';
+      installBtn.className = 'px-3 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold rounded-lg border border-emerald-300 transition';
+      installBtn.style.display = 'none';
+      installBtn.onclick = doInstall;
+      anchor.parentElement.insertBefore(installBtn, anchor);
+      return installBtn;
+    }
+    function setInstallUi(can) {
+      var b = ensureInstallBtn();
+      if (b) b.style.display = (can && !isStandalone()) ? '' : 'none';
+    }
+    function doInstall() {
+      if (!deferredPrompt) return;
+      var p = deferredPrompt;
+      deferredPrompt = null;
+      $('pwa-install-banner').classList.remove('show');
+      p.prompt();
+      p.userChoice.then(function () {}, function () {}).then(function () { setInstallUi(false); });
+    }
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredPrompt = e;
+      setInstallUi(true);
+      if (!safeGet(DISMISS_KEY) && !isStandalone()) $('pwa-install-banner').classList.add('show');
+    });
+    window.addEventListener('appinstalled', function () {
+      deferredPrompt = null;
+      $('pwa-install-banner').classList.remove('show');
+      setInstallUi(false);
+    });
+    $('pwa-install-yes').onclick = doInstall;
+    $('pwa-install-no').onclick = function () { safeSet(DISMISS_KEY, String(Date.now())); $('pwa-install-banner').classList.remove('show'); };
+
+    // iOS 沒有 beforeinstallprompt：顯示手動說明（每個瀏覽器工作階段一次）
+    var iosSeen = false;
+    try { iosSeen = !!sessionStorage.getItem('CHAYUN_IOS_HINT'); } catch (e) {}
+    if (isIOS && !isStandalone() && !iosSeen) {
+      setTimeout(function () { $('pwa-ios-hint').classList.add('show'); }, 2500);
+    }
+    $('pwa-ios-close').onclick = function () {
+      try { sessionStorage.setItem('CHAYUN_IOS_HINT', '1'); } catch (e) {}
+      $('pwa-ios-hint').classList.remove('show');
+    };
+    document.addEventListener('DOMContentLoaded', function () { ensureInstallBtn(); setInstallUi(!!deferredPrompt); });
+
+    /* ---------- Service Worker ---------- */
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', function () {
+        var updating = false;
+        navigator.serviceWorker.register('sw.js', { scope: './' }).then(function (reg) {
+          function offer(worker) {
+            $('pwa-update-banner').classList.add('show');
+            $('pwa-update-yes').onclick = function () { updating = true; worker.postMessage('SKIP_WAITING'); };
+          }
+          function watch(worker) {
+            worker.addEventListener('statechange', function () {
+              // 有舊版在控制頁面時，新版安裝完成才需要提示（首次安裝不提示）
+              if (worker.state === 'installed' && navigator.serviceWorker.controller) offer(worker);
+            });
+          }
+          if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+          reg.addEventListener('updatefound', function () { if (reg.installing) watch(reg.installing); });
+          setInterval(function () { reg.update().catch(function () {}); }, 60 * 60 * 1000);
+        }).catch(function (err) { console.warn('Service Worker 註冊失敗：', err); });
+
+        // 只在使用者按下「更新」後才重新載入，絕不打斷輸入中的交易
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (updating) location.reload();
+        });
+      });
+    }
+    $('pwa-update-no').onclick = function () { $('pwa-update-banner').classList.remove('show'); };
+  })();
+  </script>
+</body>
+</html>
